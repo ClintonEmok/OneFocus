@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import Combine
 
 /// Thin container composing Variant C (Mode-Switched Floating Sheet)
 /// Manages selection state and delegates persistence to TodayViewModel
@@ -16,7 +15,7 @@ struct TodayViewContainer: View {
     // MARK: - UI State
 
     @State private var selection: FocusMode = .focus
-    @State private var isReflectionPresented = false
+    @State private var isReflectionSheetPresented = false
     @State private var appLaunchDate = Date()
 
     // MARK: - Derived State
@@ -25,15 +24,21 @@ struct TodayViewContainer: View {
         todayEntries.first
     }
 
-    private var isReflectionLocked: Bool {
-        guard let entry = todayEntry else { return true }
-        if entry.focus.isEmpty { return true }
-        return TodayViewModel.isLocked(entry: entry)
-    }
-
+    /// Focus can be edited only before lock
     private var isFocusEditable: Bool {
         guard let entry = todayEntry else { return false }
         return !TodayViewModel.isLocked(entry: entry)
+    }
+
+    /// Reflection is unlocked only when focus is filled AND locked
+    private var canOpenReflection: Bool {
+        guard let entry = todayEntry else { return false }
+        return !entry.focus.isEmpty && TodayViewModel.isLocked(entry: entry)
+    }
+
+    /// Used by PrimaryCard to visually lock the Reflection toggle
+    private var isReflectionLocked: Bool {
+        !canOpenReflection
     }
 
     private var remainingSeconds: Int? {
@@ -48,27 +53,45 @@ struct TodayViewContainer: View {
         ZStack {
             Color.background.ignoresSafeArea()
 
-            VStack {
-                PrimaryCard(
-                    entry: todayEntry,
-                    mode: selection,
-                    isReflectionLocked: isReflectionLocked,
-                    isFocusEditable: isFocusEditable,
-                    remainingSeconds: remainingSeconds,
-                    onToggle: handleToggle
-                )
-                .padding(.horizontal)
-                .padding(.top)
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                VStack(spacing: 12) {
 
-                Spacer()
+                    // 🔹 Focus countdown (urgency)
+                    if let remaining = remainingSeconds,
+                       isFocusEditable {
+                        TimerCard(remainingSeconds: remaining)
+                            .padding(.horizontal)
+                    }
+
+                    // 🔹 Primary focus / reflection anchor
+                    PrimaryCard(
+                        entry: todayEntry,
+                        mode: selection,
+                        isReflectionLocked: isReflectionLocked,
+                        isFocusEditable: isFocusEditable,
+                        remainingSeconds: remainingSeconds,
+                        onToggle: handleToggle
+                    )
+                    .padding(.horizontal)
+
+                    Spacer()
+                }
+                .padding(.top)
+                .onChange(of: isFocusEditable) { _, editable in
+                    // Focus just locked → dismiss keyboard
+                    if !editable {
+                        dismissKeyboard()
+                    }
+                }
             }
 
+            // 🔹 Reflection bottom sheet (intentional mode)
             FloatingSheet(
-                isPresented: isReflectionPresented,
+                isPresented: isReflectionSheetPresented,
                 maxHeight: nil,
                 onDismiss: {
                     withAnimation(Motion.easeInOut) {
-                        isReflectionPresented = false
+                        isReflectionSheetPresented = false
                         selection = .focus
                     }
                 }
@@ -83,7 +106,7 @@ struct TodayViewContainer: View {
                         charLimit: 2000,
                         onSave: handleReflectionSave,
                         onCancel: {
-                            isReflectionPresented = false
+                            isReflectionSheetPresented = false
                             selection = .focus
                         }
                     )
@@ -94,28 +117,24 @@ struct TodayViewContainer: View {
             ensureTodayEntryExists()
             ensureOpenedAt()
         }
-        .onReceive(
-            Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-        ) { _ in
-            handleTimerTick()
-        }
     }
 
     // MARK: - Handlers
 
     private func handleToggle(_ mode: FocusMode) {
         guard mode == .reflection else {
-            if isReflectionPresented {
-                isReflectionPresented = false
+            if isReflectionSheetPresented {
+                isReflectionSheetPresented = false
             }
             selection = .focus
             return
         }
 
-        guard !isReflectionLocked else { return }
+        // Reflection only allowed after focus is filled AND locked
+        guard canOpenReflection else { return }
 
         selection = .reflection
-        isReflectionPresented = true
+        isReflectionSheetPresented = true
     }
 
     private func handleReflectionSave() {
@@ -148,23 +167,6 @@ struct TodayViewContainer: View {
         try? modelContext.save()
     }
 
-    // MARK: - Timer / Lock Handling
-
-    private func handleTimerTick() {
-        guard let entry = todayEntry else { return }
-
-        let isLocked = TodayViewModel.isLocked(entry: entry)
-
-        // Auto-finalize focus when lock hits
-        if isLocked && entry.savedAt == nil && !entry.focus.isEmpty {
-            entry.savedAt = Date()
-            try? modelContext.save()
-
-            // ⬇️ Auto-dismiss keyboard exactly when lock hits
-            dismissKeyboard()
-        }
-    }
-
     // MARK: - Keyboard
 
     private func dismissKeyboard() {
@@ -184,7 +186,7 @@ struct TodayViewContainer: View {
         .modelContainer(for: DailyEntry.self, inMemory: true)
 }
 
-#Preview("With Focus (Editable)") {
+#Preview("With Focus (Locked)") {
     let container = try! ModelContainer(
         for: DailyEntry.self,
         configurations: ModelConfiguration(isStoredInMemoryOnly: true)
@@ -194,7 +196,8 @@ struct TodayViewContainer: View {
         date: Date(),
         focus: "Build a calm, minimal journaling experience"
     )
-    entry.openedAt = Date()
+    entry.openedAt = Date().addingTimeInterval(-3600)
+    entry.savedAt = Date()
     container.mainContext.insert(entry)
 
     return TodayViewContainer()
@@ -212,7 +215,7 @@ struct TodayViewContainer: View {
         focus: "Build a calm, minimal journaling experience"
     )
     entry.reflection = "Today went really well. The animations feel smooth."
-    entry.openedAt = Date()
+    entry.openedAt = Date().addingTimeInterval(-3600)
     entry.savedAt = Date()
     container.mainContext.insert(entry)
 

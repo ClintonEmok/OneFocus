@@ -1,112 +1,175 @@
 import SwiftUI
 
-/// Draggable floating sheet with backdrop and interactive dismiss
+/// Draggable bottom sheet used for Reflection
+/// Safe-area aware, calm, and intentional
 struct FloatingSheet<Content: View>: View {
     let isPresented: Bool
     let maxHeight: CGFloat?
     let onDismiss: () -> Void
     @ViewBuilder let content: Content
-    
+
+    // MARK: - Gesture State
+
     @State private var dragOffset: CGFloat = 0
     @GestureState private var isDragging = false
-    
-    private var effectiveMaxHeight: CGFloat {
-        maxHeight ?? UIScreen.main.bounds.height * 0.78
-    }
-    
-    private var sheetOffset: CGFloat {
-        if isPresented {
-            return dragOffset
-        }
-        return effectiveMaxHeight
-    }
-    
+
+    // MARK: - Layout
+
+    private let defaultMaxHeightRatio: CGFloat = 0.78
+
     var body: some View {
-        ZStack {
-            // Backdrop
-            if isPresented {
-                Color.black
-                    .opacity(backdropOpacity)
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        dismiss()
-                    }
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-            }
-            
-            // Sheet
-            VStack(spacing: 0) {
-                Spacer()
-                
-                VStack(spacing: 0) {
-                    // Drag handle
-                    Capsule()
-                        .fill(Color.secondaryText.opacity(0.3))
-                        .frame(width: 36, height: 4)
-                        .padding(.top, 10)
-                        .padding(.bottom, 14)
-                    
-                    // Content
-                    content
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: effectiveMaxHeight)
-                .background(Color.cardSurfaceElevated)
-                .cornerRadius(18, corners: [.topLeft, .topRight])
-                .shadow(
-                    color: Color.background.opacity(0.18),
-                    radius: 12,
-                    x: 0,
-                    y: 8
-                )
-                .offset(y: sheetOffset)
-                .gesture(
-                    DragGesture()
-                        .updating($isDragging) { _, state, _ in
-                            state = true
-                        }
-                        .onChanged { value in
-                            // Only allow downward drag
-                            if value.translation.height > 0 {
-                                dragOffset = value.translation.height
-                            }
-                        }
-                        .onEnded { value in
-                            handleDragEnd(value)
-                        }
+        GeometryReader { geo in
+            let bottomInset = geo.safeAreaInsets.bottom
+            let screenHeight = geo.size.height
+
+            let effectiveMaxHeight =
+                maxHeight ?? (screenHeight * defaultMaxHeightRatio)
+
+            let sheetHeight = effectiveMaxHeight + bottomInset
+            let sheetYOffset = isPresented ? dragOffset : sheetHeight
+
+            ZStack {
+                backdrop(maxHeight: effectiveMaxHeight)
+
+                sheet(
+                    height: effectiveMaxHeight,
+                    bottomInset: bottomInset,
+                    yOffset: sheetYOffset
                 )
             }
             .ignoresSafeArea()
-        }
-        .animation(Motion.easeInOut, value: isPresented)
-        .animation(isDragging ? nil : Motion.elastic, value: dragOffset)
-        .onChange(of: isPresented) { _, newValue in
-            if newValue {
-                announceOpen()
-            }
-            if !newValue {
-                dragOffset = 0
+            .animation(Motion.easeInOut, value: isPresented)
+            .animation(isDragging ? nil : Motion.elastic, value: dragOffset)
+            .onChange(of: isPresented) { _, newValue in
+                if newValue {
+                    announceOpen()
+                } else {
+                    dragOffset = 0
+                }
             }
         }
     }
-    
-    // MARK: - Helpers
-    
-    private var backdropOpacity: Double {
-        let maxOpacity = 0.36
-        if dragOffset > 0 {
-            let progress = 1 - (dragOffset / effectiveMaxHeight)
-            return maxOpacity * max(0, progress)
+
+    // MARK: - Backdrop
+
+    private func backdrop(maxHeight: CGFloat) -> some View {
+        Group {
+            if isPresented {
+                Color.black
+                    .opacity(backdropOpacity(maxHeight: maxHeight))
+                    .ignoresSafeArea()
+                    .onTapGesture { dismiss() }
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
         }
-        return maxOpacity
     }
-    
-    private func handleDragEnd(_ value: DragGesture.Value) {
-        let threshold = effectiveMaxHeight * 0.35
+
+    // MARK: - Sheet
+
+    private func sheet(
+        height: CGFloat,
+        bottomInset: CGFloat,
+        yOffset: CGFloat
+    ) -> some View {
+        VStack {
+            Spacer()
+
+            VStack(spacing: 0) {
+                dragHandle
+
+                // 🔹 CONTENT FILLS AVAILABLE SPACE
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal)
+                    .padding(.top, 12)
+
+                Divider()
+                    .background(Color.cardBorder)
+
+                saveAction(bottomInset: bottomInset)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(Color.cardSurfaceElevated)
+            .cornerRadius(20, corners: [.topLeft, .topRight])
+            .shadow(
+                color: Color.background.opacity(0.16),
+                radius: 10,
+                x: 0,
+                y: 6
+            )
+            .offset(y: yOffset)
+            .gesture(dragGesture(maxHeight: height))
+        }
+    }
+
+    // MARK: - Drag Handle
+
+    private var dragHandle: some View {
+        Capsule()
+            .fill(Color.secondaryText.opacity(0.25))
+            .frame(width: 36, height: 4)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: - Save Action
+
+    private func saveAction(bottomInset: CGFloat) -> some View {
+        Button {
+            dismiss()
+        } label: {
+            Text("Save reflection")
+                .font(.headline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(Color.accentPurple)
+                .foregroundColor(.white)
+                .cornerRadius(14)
+        }
+        .padding(.horizontal)
+        .padding(.top, 12)
+        .padding(.bottom, bottomInset > 0 ? bottomInset : 16)
+        .accessibilityLabel("Save reflection")
+    }
+
+    // MARK: - Gesture
+
+    private func dragGesture(maxHeight: CGFloat) -> some Gesture {
+        DragGesture()
+            .updating($isDragging) { _, state, _ in
+                state = true
+            }
+            .onChanged { value in
+                if value.translation.height > 0 {
+                    dragOffset = value.translation.height
+                }
+            }
+            .onEnded { value in
+                handleDragEnd(value, maxHeight: maxHeight)
+            }
+    }
+
+    // MARK: - Logic
+
+    private func backdropOpacity(maxHeight: CGFloat) -> Double {
+        let maxOpacity: Double = 0.36
+        guard dragOffset > 0 else { return maxOpacity }
+
+        let progress = 1 - (dragOffset / maxHeight)
+        return maxOpacity * max(0, progress)
+    }
+
+    private func handleDragEnd(
+        _ value: DragGesture.Value,
+        maxHeight: CGFloat
+    ) {
+        let dismissalThreshold = maxHeight * 0.33
         let velocity = value.predictedEndLocation.y - value.location.y
-        
-        if dragOffset > threshold || velocity > 500 {
+
+        if dragOffset > dismissalThreshold || velocity > 600 {
             dismiss()
         } else {
             withAnimation(Motion.elastic) {
@@ -114,15 +177,15 @@ struct FloatingSheet<Content: View>: View {
             }
         }
     }
-    
+
     private func dismiss() {
         withAnimation(Motion.easeInOut) {
             onDismiss()
         }
     }
-    
+
     private func announceOpen() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             UIAccessibility.post(
                 notification: .announcement,
                 argument: "Reflection editor opened"
@@ -131,7 +194,7 @@ struct FloatingSheet<Content: View>: View {
     }
 }
 
-// MARK: - Corner Radius Helper
+// MARK: - Rounded Corner Helper
 
 extension View {
     func cornerRadius(_ radius: CGFloat, corners: UIRectCorner) -> some View {
@@ -140,59 +203,16 @@ extension View {
 }
 
 struct RoundedCorner: Shape {
-    var radius: CGFloat = .infinity
-    var corners: UIRectCorner = .allCorners
-    
+    var radius: CGFloat
+    var corners: UIRectCorner
+
     func path(in rect: CGRect) -> Path {
-        let path = UIBezierPath(
-            roundedRect: rect,
-            byRoundingCorners: corners,
-            cornerRadii: CGSize(width: radius, height: radius)
+        Path(
+            UIBezierPath(
+                roundedRect: rect,
+                byRoundingCorners: corners,
+                cornerRadii: CGSize(width: radius, height: radius)
+            ).cgPath
         )
-        return Path(path.cgPath)
     }
-}
-
-// MARK: - Preview
-
-#Preview("Sheet States") {
-    struct PreviewWrapper: View {
-        @State private var isPresented = false
-        
-        var body: some View {
-            ZStack {
-                Color.background.ignoresSafeArea()
-                
-                VStack {
-                    Button("Open Sheet") {
-                        isPresented = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                
-                FloatingSheet(
-                    isPresented: isPresented,
-                    maxHeight: nil,
-                    onDismiss: { isPresented = false }
-                ) {
-                    VStack(spacing: 20) {
-                        Text("Reflection Editor")
-                            .font(.title2.weight(.bold))
-                            .foregroundColor(Color.primaryText)
-                        
-                        Text("This is where your reflection content goes. Drag down to dismiss.")
-                            .font(.body)
-                            .foregroundColor(Color.secondaryText)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                        
-                        Spacer()
-                    }
-                    .padding()
-                }
-            }
-        }
-    }
-    
-    return PreviewWrapper()
 }

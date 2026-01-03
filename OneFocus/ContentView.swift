@@ -12,24 +12,14 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             Color.background
-                .edgesIgnoringSafeArea(.all)
+                .ignoresSafeArea()
 
-            TabView {
-                TodayViewContainer()
-                    .tabItem { Label("Today", systemImage: "sun.max") }
-
-                HistoryView()
-                    .tabItem { Label("History", systemImage: "calendar") }
-
-                SettingsView()
-                    .tabItem { Label("Settings", systemImage: "gear") }
-            }
+            TodayViewContainer()
         }
     }
 }
 
-
 #Preview {
     ContentView()
-    .modelContainer(for: DailyEntry.self, inMemory: true)
+        .modelContainer(for: DailyEntry.self, inMemory: true)
 }
