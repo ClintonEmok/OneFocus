@@ -1,12 +1,21 @@
 import SwiftUI
 import UIKit
 
+// MARK: - Timeline Page
+
+enum TimelinePage: Equatable {
+    case day(Date)
+    case stats
+}
+
+// MARK: - Today Pager View
+
 struct TodayPagerView: View {
 
     // MARK: - State
 
-    @State private var displayedDate: Date =
-        Calendar.current.startOfDay(for: Date())
+    @State private var currentPage: TimelinePage =
+        .day(Calendar.current.startOfDay(for: Date()))
 
     @State private var dragOffset: CGFloat = 0
     @State private var showingDatePicker = false
@@ -14,7 +23,7 @@ struct TodayPagerView: View {
     // MARK: - Constants
 
     private let pageWidth = UIScreen.main.bounds.width
-    private let backgroundParallaxFactor: CGFloat = 0.35
+    private let parallaxFactor: CGFloat = 0.35
 
     // MARK: - Haptics
 
@@ -25,18 +34,15 @@ struct TodayPagerView: View {
     var body: some View {
         ZStack {
 
-            // MARK: - Parallax background
+            // Background parallax
             Color.background
                 .ignoresSafeArea()
-                .offset(x: dragOffset * backgroundParallaxFactor)
+                .offset(x: dragOffset * parallaxFactor)
 
-            // MARK: - Foreground content
+            // Foreground content
             HStack(spacing: 0) {
-                todayView(for: displayedDate)
+                pageContent
                     .frame(width: pageWidth)
-                    .overlay(alignment: .top) {
-                        tappableDateOverlay
-                    }
             }
             .offset(x: dragOffset)
             .gesture(horizontalSwipeGesture)
@@ -45,7 +51,7 @@ struct TodayPagerView: View {
                     response: 0.32,
                     dampingFraction: 0.86
                 ),
-                value: displayedDate
+                value: currentPage
             )
         }
         .onAppear {
@@ -53,6 +59,27 @@ struct TodayPagerView: View {
         }
         .sheet(isPresented: $showingDatePicker) {
             datePickerSheet
+        }
+    }
+
+    // MARK: - Page Content
+
+    @ViewBuilder
+    private var pageContent: some View {
+        switch currentPage {
+
+        case .day(let date):
+            todayView(for: date)
+                .overlay(alignment: .top) {
+                    tappableDateOverlay
+                }
+
+        case .stats:
+            StatsView(
+                focusDays: mockStats.focusDays,
+                reflectionDays: mockStats.reflectionDays,
+                recentFocus: mockStats.recentFocus
+            )
         }
     }
 
@@ -77,7 +104,12 @@ struct TodayPagerView: View {
             DatePicker(
                 "",
                 selection: Binding(
-                    get: { displayedDate },
+                    get: {
+                        if case .day(let date) = currentPage {
+                            return date
+                        }
+                        return Calendar.current.startOfDay(for: Date())
+                    },
                     set: { newValue in
                         jump(to: newValue)
                         showingDatePicker = false
@@ -97,25 +129,30 @@ struct TodayPagerView: View {
     private var horizontalSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 20)
             .onChanged { value in
-                let translation = value.translation.width
-
-                // ⬅️ Resistance when swiping LEFT on Today (future)
-                if isToday && translation < 0 {
-                    dragOffset = translation / 4
-                } else {
-                    dragOffset = translation
-                }
+                dragOffset = value.translation.width
             }
             .onEnded { value in
                 let translation = value.translation.width
 
-                if translation > pageWidth * 0.25 {
-                    // ➡️ Swipe RIGHT → past
-                    moveToPreviousDay()
-                } else if translation < -pageWidth * 0.25 {
-                    // ⬅️ Swipe LEFT → future
-                    if !isToday {
-                        moveToNextDay()
+                switch currentPage {
+
+                case .day(let date):
+                    if translation > pageWidth * 0.25 {
+                        // ➡️ Past
+                        moveToPreviousDay(from: date)
+                    } else if translation < -pageWidth * 0.25 {
+                        // ⬅️ Future
+                        if isToday(date) {
+                            currentPage = .stats
+                        } else {
+                            moveToNextDay(from: date)
+                        }
+                    }
+
+                case .stats:
+                    if translation > pageWidth * 0.25 {
+                        // ➡️ Back to Today
+                        currentPage = .day(today)
                     } else {
                         boundaryHaptic.impactOccurred()
                     }
@@ -127,38 +164,39 @@ struct TodayPagerView: View {
 
     // MARK: - Navigation
 
-    private func moveToPreviousDay() {
-        displayedDate = Calendar.current.date(
-            byAdding: .day,
-            value: -1,
-            to: displayedDate
-        )!
+    private func moveToPreviousDay(from date: Date) {
+        currentPage = .day(
+            Calendar.current.date(byAdding: .day, value: -1, to: date)!
+        )
     }
 
-    private func moveToNextDay() {
+    private func moveToNextDay(from date: Date) {
         let next = Calendar.current.date(
             byAdding: .day,
             value: 1,
-            to: displayedDate
+            to: date
         )!
 
-        if next <= Calendar.current.startOfDay(for: Date()) {
-            displayedDate = next
+        if next <= today {
+            currentPage = .day(next)
         }
     }
 
     private func jump(to date: Date) {
-        let target = Calendar.current.startOfDay(for: date)
-        displayedDate = target
+        currentPage = .day(Calendar.current.startOfDay(for: date))
     }
 
     // MARK: - Helpers
 
-    private var isToday: Bool {
-        Calendar.current.isDateInToday(displayedDate)
+    private var today: Date {
+        Calendar.current.startOfDay(for: Date())
     }
 
-    // MARK: - Content
+    private func isToday(_ date: Date) -> Bool {
+        Calendar.current.isDate(date, inSameDayAs: today)
+    }
+
+    // MARK: - Today View Factory
 
     private func todayView(for date: Date) -> some View {
         let key = Calendar.current.startOfDay(for: date)
@@ -181,7 +219,8 @@ struct TodayPagerView: View {
     }
 }
 
-// MARK: - Mock Store
+
+// MARK: - Mock Data
 
 private struct MockEntry {
     let focus: String
@@ -191,56 +230,44 @@ private struct MockEntry {
 }
 
 private let mockStore: [Date: MockEntry] = {
-    let calendar = Calendar.current
-    let today = calendar.startOfDay(for: Date())
+    let cal = Calendar.current
+    let today = cal.startOfDay(for: Date())
 
     func day(_ offset: Int) -> Date {
-        calendar.date(byAdding: .day, value: offset, to: today)!
+        cal.date(byAdding: .day, value: offset, to: today)!
     }
 
     return [
-        day(0): MockEntry(
+        day(0): .init(
             focus: "",
             reflection: "",
             openedAt: Date(),
             isLocked: false
         ),
-        day(-1): MockEntry(
-            focus: "Ship the Today UX polish",
-            reflection: "The lock animation really tied everything together.",
-            openedAt: calendar.date(byAdding: .hour, value: -8, to: day(-1)),
+        day(-1): .init(
+            focus: "Ship the Stats UX",
+            reflection: "Keeping it calm made everything click.",
+            openedAt: cal.date(byAdding: .hour, value: -8, to: day(-1)),
             isLocked: true
         ),
-        day(-2): MockEntry(
-            focus: "Work on History navigation",
-            reflection: "Horizontal swipe felt natural.",
-            openedAt: calendar.date(byAdding: .hour, value: -9, to: day(-2)),
-            isLocked: true
-        ),
-        day(-3): MockEntry(
-            focus: "Think through reflection semantics",
+        day(-2): .init(
+            focus: "Design empty-day UX",
             reflection: "",
-            openedAt: calendar.date(byAdding: .hour, value: -7, to: day(-3)),
-            isLocked: true
-        ),
-        day(-4): MockEntry(
-            focus: "",
-            reflection: "",
-            openedAt: nil,
-            isLocked: true
-        ),
-        day(-5): MockEntry(
-            focus: "Refactor TodayView",
-            reflection: "Removing tabs simplified everything.",
-            openedAt: calendar.date(byAdding: .hour, value: -10, to: day(-5)),
+            openedAt: cal.date(byAdding: .hour, value: -7, to: day(-2)),
             isLocked: true
         )
     ]
 }()
 
+private let mockStats = (
+    focusDays: 12,
+    reflectionDays: 7,
+    recentFocus: "Build a calm, intentional journaling experience"
+)
+
 // MARK: - Preview
 
-#Preview("Today Pager – Date Jump") {
+#Preview("Today + Stats Pager") {
     TodayPagerView()
         .preferredColorScheme(.dark)
 }
