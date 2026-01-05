@@ -24,6 +24,10 @@ struct TodayView: View {
     @State private var showFocusPlaceholder = true
     @State private var showReflectionPlaceholder = true
 
+    // Tier states
+    @GestureState private var isPressing = false      // Tier 1
+    @State private var isDraggingDown = false         // Tier 2
+
     @FocusState private var isFocused: Bool
 
     // MARK: - Typography
@@ -36,7 +40,7 @@ struct TodayView: View {
 
     private let swipeLockThreshold: CGFloat = 90
 
-    // MARK: - Body (Timeline-driven)
+    // MARK: - Body
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -51,6 +55,20 @@ struct TodayView: View {
 
             backgroundColor
                 .ignoresSafeArea()
+                .overlay(
+                    // Tier 1: touch down (very subtle)
+                    Color.accentPurple
+                        .opacity(isPressing ? 0.06 : 0)
+                        .ignoresSafeArea()
+                )
+                .overlay(
+                    // Tier 2: dragging down (stronger)
+                    Color.accentPurple
+                        .opacity(isDraggingDown ? 0.22 : 0)
+                        .ignoresSafeArea()
+                )
+                .animation(.easeOut(duration: 0.25), value: isDraggingDown)
+                .animation(.easeOut(duration: 0.15), value: isPressing)
                 .animation(.easeInOut(duration: 0.32), value: mode)
 
             VStack(spacing: 0) {
@@ -74,12 +92,12 @@ struct TodayView: View {
 
                 Spacer()
 
-                // Focus / Reflection content
+                // Focus / Reflection
                 ZStack {
                     if mode == .focus {
                         focusContent
                             .contentShape(Rectangle())
-                            .highPriorityGesture(swipeDownToLockGesture)
+                            .highPriorityGesture(swipeGesture)
                     }
 
                     if mode == .reflection {
@@ -149,7 +167,7 @@ struct TodayView: View {
         .frame(height: editorHeight)
     }
 
-    // MARK: - Shared editor
+    // MARK: - Editor
 
     private func editor(
         text: Binding<String>,
@@ -167,7 +185,6 @@ struct TodayView: View {
                     .multilineTextAlignment(.center)
                     .lineSpacing(lineSpacing)
                     .padding(.top, 28)
-                    .transition(.opacity)
             }
 
             TextEditor(text: text)
@@ -188,11 +205,23 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - Swipe gesture (lock early)
+    // MARK: - Gesture (two-tier)
 
-    private var swipeDownToLockGesture: some Gesture {
-        DragGesture(minimumDistance: 20)
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($isPressing) { _, state, _ in
+                guard mode == .focus, !isLocked else { return }
+                state = true
+            }
+            .onChanged { value in
+                guard mode == .focus, !isLocked else { return }
+                isDraggingDown = value.translation.height > 12
+            }
             .onEnded { value in
+                withAnimation(.easeOut(duration: 0.6)) {
+                    isDraggingDown = false
+                }
+
                 guard
                     mode == .focus,
                     !isLocked,
@@ -204,9 +233,8 @@ struct TodayView: View {
     }
 
     private func lockNow() {
-        // For now: only dismiss keyboard
         isFocused = false
-        // Locking logic will be handled later in the container
+        // Actual lock handled later in container
     }
 
     // MARK: - Helpers
