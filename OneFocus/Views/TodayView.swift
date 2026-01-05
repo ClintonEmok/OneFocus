@@ -1,43 +1,53 @@
 import SwiftUI
 
-/// Represents the two depths of Today
 enum TodayMode {
     case focus
     case reflection
 }
 
-/// Full-screen Today view
-/// Focus and Reflection share the same spatial layout
 struct TodayView: View {
 
-    // MARK: - Input (from container later)
+    // MARK: - Input
 
     let date: Date
     let focusText: String
     let reflectionText: String
+    let openedAt: Date?
+    let lockDuration: TimeInterval
     let isLocked: Bool
-    let remainingSeconds: Int?
 
-    // MARK: - Mode
+    // MARK: - State
 
     @State private var mode: TodayMode = .focus
-
-    // MARK: - Local editing state
-
-    @State private var draftFocus: String = ""
-    @State private var draftReflection: String = ""
-
+    @State private var draftFocus = ""
+    @State private var draftReflection = ""
     @State private var showFocusPlaceholder = true
     @State private var showReflectionPlaceholder = true
 
     @FocusState private var isFocused: Bool
 
-    // MARK: - Body
+    // MARK: - Typography
+
+    private let textFont = Font.system(size: 34, weight: .semibold)
+    private let lineSpacing: CGFloat = 6
+    private let editorHeight: CGFloat = 220
+
+    // MARK: - Gesture
+
+    private let swipeLockThreshold: CGFloat = 90
+
+    // MARK: - Body (Timeline-driven)
 
     var body: some View {
-        ZStack {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            content(now: context.date)
+        }
+    }
 
-            // MARK: - Background (depth crossfade)
+    // MARK: - Main content
+
+    private func content(now: Date) -> some View {
+        ZStack {
 
             backgroundColor
                 .ignoresSafeArea()
@@ -45,8 +55,7 @@ struct TodayView: View {
 
             VStack(spacing: 0) {
 
-                // MARK: - Temporal context
-
+                // Date + timer
                 VStack(spacing: 6) {
                     Text(formattedDate(date))
                         .font(.caption.weight(.medium))
@@ -54,31 +63,27 @@ struct TodayView: View {
                         .textCase(.uppercase)
                         .tracking(0.6)
 
-                    if mode == .focus, let remainingSeconds {
-                        Text(formattedTime(remainingSeconds))
+                    if mode == .focus,
+                       let remaining = remainingSeconds(now: now) {
+                        Text(formattedTime(remaining))
                             .font(.caption)
                             .foregroundColor(.secondaryText.opacity(0.8))
-                            .transition(.opacity)
                     }
                 }
                 .padding(.top, 24)
 
                 Spacer()
 
-                // MARK: - Centered content (Focus / Reflection)
-
+                // Focus / Reflection content
                 ZStack {
-
-                    // FOCUS MODE
                     if mode == .focus {
                         focusContent
-                            .transition(.opacity)
+                            .contentShape(Rectangle())
+                            .highPriorityGesture(swipeDownToLockGesture)
                     }
 
-                    // REFLECTION MODE
                     if mode == .reflection {
                         reflectionContent
-                            .transition(.opacity)
                     }
                 }
                 .animation(.easeInOut(duration: 0.32), value: mode)
@@ -87,19 +92,23 @@ struct TodayView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            handleDoubleTap()
-        }
+        .onTapGesture(count: 2) { handleDoubleTap() }
         .onAppear {
             draftFocus = focusText
             draftReflection = reflectionText
             showFocusPlaceholder = focusText.isEmpty
             showReflectionPlaceholder = reflectionText.isEmpty
-
-            if !isLocked {
-                isFocused = true
-            }
+            if !isLocked { isFocused = true }
         }
+    }
+
+    // MARK: - Countdown
+
+    private func remainingSeconds(now: Date) -> Int? {
+        guard let openedAt else { return nil }
+        let elapsed = now.timeIntervalSince(openedAt)
+        let remaining = lockDuration - elapsed
+        return remaining > 0 ? Int(remaining) : nil
     }
 
     // MARK: - Focus content
@@ -107,145 +116,111 @@ struct TodayView: View {
     private var focusContent: some View {
         ZStack {
 
-            // Locked focus
             if isLocked {
                 Text(draftFocus)
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundColor(.primaryText)
+                    .font(textFont)
                     .multilineTextAlignment(.center)
-                    .lineSpacing(6)
-                    .padding(.horizontal, 32)
+                    .lineSpacing(lineSpacing)
             }
 
-            // Editable focus
             if !isLocked {
-                ZStack(alignment: .top) {
-
-                    if showFocusPlaceholder {
-                        Text("What matters most today?")
-                            .font(.system(size: 34, weight: .semibold))
-                            .foregroundColor(.secondaryText.opacity(0.5))
-                            .multilineTextAlignment(.center)
-                            .lineSpacing(6)
-                            .padding(.top, 28)
-                            .padding(.horizontal, 32)
-                            .allowsHitTesting(false)
-                            .transition(
-                                .opacity.combined(with: .move(edge: .top))
-                            )
-                    }
-
-                    TextEditor(text: $draftFocus)
-                        .font(.system(size: 34, weight: .semibold))
-                        .foregroundColor(.primaryText)
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(6)
-                        .scrollDisabled(true)
-                        .scrollContentBackground(.hidden)
-                        .background(Color.clear)
-                        .focused($isFocused)
-                        .accentColor(.accentPurple)
-                        .padding(.top, 28)
-                        .padding(.horizontal, 24)
-                }
-                .frame(height: 220)
-                .onChange(of: draftFocus) { _, newValue in
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        showFocusPlaceholder = newValue.isEmpty
-                    }
-                }
+                editor(
+                    text: $draftFocus,
+                    showPlaceholder: showFocusPlaceholder,
+                    placeholder: "What matters most today?",
+                    accent: .accentPurple,
+                    onChange: { showFocusPlaceholder = $0.isEmpty }
+                )
             }
         }
+        .frame(height: editorHeight)
     }
 
     // MARK: - Reflection content
 
     private var reflectionContent: some View {
+        editor(
+            text: $draftReflection,
+            showPlaceholder: showReflectionPlaceholder,
+            placeholder: "Take a moment to reflect…",
+            accent: Color.accentPurple.opacity(0.7),
+            onChange: { showReflectionPlaceholder = $0.isEmpty }
+        )
+        .frame(height: editorHeight)
+    }
+
+    // MARK: - Shared editor
+
+    private func editor(
+        text: Binding<String>,
+        showPlaceholder: Bool,
+        placeholder: String,
+        accent: Color,
+        onChange: @escaping (String) -> Void
+    ) -> some View {
         ZStack(alignment: .top) {
 
-            if showReflectionPlaceholder {
-                Text("Take a moment to reflect…")
-                    .font(.system(size: 28, weight: .regular))
-                    .foregroundColor(.secondaryText.opacity(0.45))
+            if showPlaceholder {
+                Text(placeholder)
+                    .font(textFont)
+                    .foregroundColor(.secondaryText.opacity(0.5))
                     .multilineTextAlignment(.center)
-                    .lineSpacing(6)
+                    .lineSpacing(lineSpacing)
                     .padding(.top, 28)
-                    .padding(.horizontal, 32)
-                    .allowsHitTesting(false)
-                    .transition(
-                        .opacity.combined(with: .move(edge: .top))
-                    )
+                    .transition(.opacity)
             }
 
-            TextEditor(text: $draftReflection)
-                .font(.system(size: 28, weight: .regular))
-                .foregroundColor(.primaryText.opacity(0.9))
+            TextEditor(text: text)
+                .font(textFont)
                 .multilineTextAlignment(.center)
-                .lineSpacing(6)
+                .lineSpacing(lineSpacing)
+                .scrollDisabled(true)
+                .foregroundColor(.white)
                 .scrollContentBackground(.hidden)
-                .background(Color.clear)
                 .focused($isFocused)
-                .accentColor(Color.accentPurple.opacity(0.7))
+                .accentColor(accent)
                 .padding(.top, 28)
-                .padding(.horizontal, 24)
         }
-        .frame(height: 260)
-        .onChange(of: draftReflection) { _, newValue in
-            withAnimation(.easeOut(duration: 0.24)) {
-                showReflectionPlaceholder = newValue.isEmpty
+        .onChange(of: text.wrappedValue) { _, newValue in
+            withAnimation(.easeOut(duration: 0.18)) {
+                onChange(newValue)
             }
         }
+    }
+
+    // MARK: - Swipe gesture (lock early)
+
+    private var swipeDownToLockGesture: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { value in
+                guard
+                    mode == .focus,
+                    !isLocked,
+                    value.translation.height > swipeLockThreshold
+                else { return }
+
+                lockNow()
+            }
+    }
+
+    private func lockNow() {
+        // For now: only dismiss keyboard
+        isFocused = false
+        // Locking logic will be handled later in the container
     }
 
     // MARK: - Helpers
 
     private var backgroundColor: Color {
-        switch mode {
-        case .focus:
-            return Color.background
-        case .reflection:
-            return Color.background.opacity(0.96) // softer tone
-        }
+        mode == .focus
+        ? Color.background
+        : Color.background.opacity(0.96)
     }
 
     private func handleDoubleTap() {
         guard isLocked else { return }
-
         withAnimation(.easeInOut(duration: 0.32)) {
             mode = (mode == .focus) ? .reflection : .focus
         }
-    }
-}
-
-#Preview("Focus – Editable") {
-    TodayView(
-        date: Date(),
-        focusText: "",
-        reflectionText: "",
-        isLocked: false,
-        remainingSeconds: 1200
-    )
-}
-
-#Preview("Focus – Locked") {
-    TodayView(
-        date: Date(),
-        focusText: "Build a calm, intentional journaling experience",
-        reflectionText: "",
-        isLocked: true,
-        remainingSeconds: nil
-    )
-}
-
-#Preview("Reflection") {
-    TodayView(
-        date: Date(),
-        focusText: "Build a calm, intentional journaling experience",
-        reflectionText: "",
-        isLocked: true,
-        remainingSeconds: nil
-    )
-    .onAppear {
-        // Force reflection for preview
     }
 }
