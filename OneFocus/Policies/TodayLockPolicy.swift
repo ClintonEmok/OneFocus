@@ -9,7 +9,7 @@ import Foundation
 
 enum TodayLockPolicy {
 
-    static let lockDuration: TimeInterval = 30 * 60 // 30 minutes
+    static let lockDuration: TimeInterval = 1 * 60 // 30 minutes
 
     static func isLocked(entry: DailyEntry) -> Bool {
         guard let openedAt = entry.openedAt else { return false }

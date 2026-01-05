@@ -1,9 +1,13 @@
 import SwiftUI
 
+// MARK: - Mode
+
 enum TodayMode {
     case focus
     case reflection
 }
+
+// MARK: - Today View
 
 struct TodayView: View {
 
@@ -16,23 +20,29 @@ struct TodayView: View {
     let lockDuration: TimeInterval
     let isLocked: Bool
 
+    // MARK: - Derived
+
+    private var isEmptyDay: Bool {
+        focusText.isEmpty &&
+        reflectionText.isEmpty &&
+        openedAt == nil
+    }
+
     // MARK: - State
 
     @State private var mode: TodayMode = .focus
     @State private var draftFocus = ""
     @State private var draftReflection = ""
+
     @State private var showFocusPlaceholder = true
     @State private var showReflectionPlaceholder = true
-
-    // Tier states
-    @GestureState private var isPressing = false      // Tier 1
-    @State private var isDraggingDown = false         // Tier 2
 
     @FocusState private var isFocused: Bool
 
     // MARK: - Typography
 
-    private let textFont = Font.system(size: 34, weight: .semibold)
+    private let focusFont = Font.system(size: 34, weight: .semibold)
+    private let reflectionFont = Font.system(size: 28, weight: .regular)
     private let lineSpacing: CGFloat = 6
     private let editorHeight: CGFloat = 220
 
@@ -40,7 +50,7 @@ struct TodayView: View {
 
     private let swipeLockThreshold: CGFloat = 90
 
-    // MARK: - Body
+    // MARK: - Body (Timeline driven)
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -55,25 +65,12 @@ struct TodayView: View {
 
             backgroundColor
                 .ignoresSafeArea()
-                .overlay(
-                    // Tier 1: touch down (very subtle)
-                    Color.accentPurple
-                        .opacity(isPressing ? 0.06 : 0)
-                        .ignoresSafeArea()
-                )
-                .overlay(
-                    // Tier 2: dragging down (stronger)
-                    Color.accentPurple
-                        .opacity(isDraggingDown ? 0.22 : 0)
-                        .ignoresSafeArea()
-                )
-                .animation(.easeOut(duration: 0.25), value: isDraggingDown)
-                .animation(.easeOut(duration: 0.15), value: isPressing)
                 .animation(.easeInOut(duration: 0.32), value: mode)
 
             VStack(spacing: 0) {
 
-                // Date + timer
+                // MARK: - Date + timer
+
                 VStack(spacing: 6) {
                     Text(formattedDate(date))
                         .font(.caption.weight(.medium))
@@ -92,16 +89,28 @@ struct TodayView: View {
 
                 Spacer()
 
-                // Focus / Reflection
+                // MARK: - Centered content
+
                 ZStack {
-                    if mode == .focus {
-                        focusContent
-                            .contentShape(Rectangle())
-                            .highPriorityGesture(swipeGesture)
+
+                    if isEmptyDay {
+                        emptyDayContent
+                            .transition(.opacity)
                     }
 
-                    if mode == .reflection {
-                        reflectionContent
+                    if !isEmptyDay {
+
+                        if mode == .focus {
+                            focusContent
+                                .contentShape(Rectangle())
+                                .highPriorityGesture(
+                                    isLocked ? nil : swipeDownToLockGesture
+                                )
+                        }
+
+                        if mode == .reflection {
+                            reflectionContent
+                        }
                     }
                 }
                 .animation(.easeInOut(duration: 0.32), value: mode)
@@ -110,13 +119,19 @@ struct TodayView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { handleDoubleTap() }
+        .onTapGesture(count: 2) {
+            handleDoubleTap()
+        }
         .onAppear {
             draftFocus = focusText
             draftReflection = reflectionText
+
             showFocusPlaceholder = focusText.isEmpty
             showReflectionPlaceholder = reflectionText.isEmpty
-            if !isLocked { isFocused = true }
+
+            if !isLocked && !isEmptyDay {
+                isFocused = true
+            }
         }
     }
 
@@ -129,6 +144,16 @@ struct TodayView: View {
         return remaining > 0 ? Int(remaining) : nil
     }
 
+    // MARK: - Empty Day
+
+    private var emptyDayContent: some View {
+        Text("No entry for this day.")
+            .font(.footnote)
+            .foregroundColor(Color.secondaryText.opacity(0.6))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
+    }
+
     // MARK: - Focus content
 
     private var focusContent: some View {
@@ -136,9 +161,11 @@ struct TodayView: View {
 
             if isLocked {
                 Text(draftFocus)
-                    .font(textFont)
+                    .font(focusFont)
+                    .foregroundColor(.primaryText)
                     .multilineTextAlignment(.center)
                     .lineSpacing(lineSpacing)
+                    .padding(.horizontal, 32)
             }
 
             if !isLocked {
@@ -146,6 +173,7 @@ struct TodayView: View {
                     text: $draftFocus,
                     showPlaceholder: showFocusPlaceholder,
                     placeholder: "What matters most today?",
+                    font: focusFont,
                     accent: .accentPurple,
                     onChange: { showFocusPlaceholder = $0.isEmpty }
                 )
@@ -161,42 +189,49 @@ struct TodayView: View {
             text: $draftReflection,
             showPlaceholder: showReflectionPlaceholder,
             placeholder: "Take a moment to reflect…",
+            font: reflectionFont,
             accent: Color.accentPurple.opacity(0.7),
             onChange: { showReflectionPlaceholder = $0.isEmpty }
         )
         .frame(height: editorHeight)
     }
 
-    // MARK: - Editor
+    // MARK: - Shared editor
 
     private func editor(
         text: Binding<String>,
         showPlaceholder: Bool,
         placeholder: String,
+        font: Font,
         accent: Color,
         onChange: @escaping (String) -> Void
     ) -> some View {
+
         ZStack(alignment: .top) {
 
             if showPlaceholder {
                 Text(placeholder)
-                    .font(textFont)
+                    .font(font)
                     .foregroundColor(.secondaryText.opacity(0.5))
                     .multilineTextAlignment(.center)
                     .lineSpacing(lineSpacing)
                     .padding(.top, 28)
+                    .padding(.horizontal, 32)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
 
             TextEditor(text: text)
-                .font(textFont)
+                .font(font)
+                .foregroundColor(.white)
                 .multilineTextAlignment(.center)
                 .lineSpacing(lineSpacing)
                 .scrollDisabled(true)
-                .foregroundColor(.white)
                 .scrollContentBackground(.hidden)
                 .focused($isFocused)
                 .accentColor(accent)
                 .padding(.top, 28)
+                .padding(.horizontal, 24)
         }
         .onChange(of: text.wrappedValue) { _, newValue in
             withAnimation(.easeOut(duration: 0.18)) {
@@ -205,23 +240,11 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - Gesture (two-tier)
+    // MARK: - Swipe down to lock (focus only)
 
-    private var swipeGesture: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .updating($isPressing) { _, state, _ in
-                guard mode == .focus, !isLocked else { return }
-                state = true
-            }
-            .onChanged { value in
-                guard mode == .focus, !isLocked else { return }
-                isDraggingDown = value.translation.height > 12
-            }
+    private var swipeDownToLockGesture: some Gesture {
+        DragGesture(minimumDistance: 20)
             .onEnded { value in
-                withAnimation(.easeOut(duration: 0.6)) {
-                    isDraggingDown = false
-                }
-
                 guard
                     mode == .focus,
                     !isLocked,
@@ -234,7 +257,7 @@ struct TodayView: View {
 
     private func lockNow() {
         isFocused = false
-        // Actual lock handled later in container
+        // Actual lock persistence happens in container later
     }
 
     // MARK: - Helpers
@@ -246,7 +269,8 @@ struct TodayView: View {
     }
 
     private func handleDoubleTap() {
-        guard isLocked else { return }
+        guard isLocked, !isEmptyDay else { return }
+
         withAnimation(.easeInOut(duration: 0.32)) {
             mode = (mode == .focus) ? .reflection : .focus
         }
