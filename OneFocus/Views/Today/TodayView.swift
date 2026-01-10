@@ -18,6 +18,7 @@ struct TodayView: View {
     @Binding var focusText: String
     @Binding var reflectionText: String
 
+    /// Presence of an entry is derived from this
     let openedAt: Date?
 
     /// Data-driven (savedAt != nil)
@@ -40,6 +41,20 @@ struct TodayView: View {
     private let reflectionFont = Font.system(size: 28, weight: .regular)
     private let lineSpacing: CGFloat = 6
     private let editorHeight: CGFloat = 220
+
+    // MARK: - Edit Guards (THE FIX)
+
+    private var hasEntry: Bool {
+        openedAt != nil
+    }
+
+    private var canEditFocus: Bool {
+        isEditable && !isLocked && hasEntry
+    }
+
+    private var canEditReflection: Bool {
+        isEditable && isLocked && hasEntry
+    }
 
     // MARK: - Body
 
@@ -69,9 +84,9 @@ struct TodayView: View {
                         .tracking(0.6)
 
                     if mode == .focus,
-                       let remaining = TodayLockPolicy.remainingSeconds(openedAt: openedAt),
-                       isEditable,
-                       !isLocked {
+                       let openedAt,
+                       canEditFocus,
+                       let remaining = TodayLockPolicy.remainingSeconds(openedAt: openedAt) {
 
                         Text(formattedTime(remaining))
                             .font(.caption)
@@ -105,7 +120,7 @@ struct TodayView: View {
             showFocusPlaceholder = focusText.isEmpty
             showReflectionPlaceholder = reflectionText.isEmpty
 
-            if isEditable && !isLocked {
+            if canEditFocus {
                 isFocused = true
             }
         }
@@ -117,7 +132,7 @@ struct TodayView: View {
         ZStack {
 
             // Read-only
-            if !isEditable || isLocked {
+            if !canEditFocus {
                 Text(focusText)
                     .font(focusFont)
                     .foregroundColor(.primary)
@@ -127,7 +142,7 @@ struct TodayView: View {
             }
 
             // Editable
-            if isEditable && !isLocked {
+            if canEditFocus {
                 editor(
                     text: $focusText,
                     placeholder: "What matters most today?",
@@ -147,7 +162,7 @@ struct TodayView: View {
         ZStack {
 
             // Read-only
-            if !isEditable {
+            if !canEditReflection {
                 Text(reflectionText)
                     .font(reflectionFont)
                     .foregroundColor(.primary.opacity(0.85))
@@ -156,8 +171,8 @@ struct TodayView: View {
                     .padding(.horizontal, 24)
             }
 
-            // Editable (only after lock)
-            if isEditable && isLocked {
+            // Editable
+            if canEditReflection {
                 editor(
                     text: $reflectionText,
                     placeholder: "Take a moment to reflect…",
@@ -251,7 +266,6 @@ struct TodayView: View {
         focusText: .constant("Design TimelineRootView"),
         reflectionText: .constant(""),
         openedAt: Date(),
-
         isLocked: true,
         isEditable: true
     )
