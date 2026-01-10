@@ -9,7 +9,7 @@ import SwiftUI
 
 /// Read-only stats surface shown as the "future" of Today
 /// Calm, centered, non-judgmental
-struct StatsView: View {
+struct StatsOldView: View {
 
     // MARK: - Input
 
@@ -121,7 +121,7 @@ struct StatsView: View {
 // MARK: - Preview
 
 #Preview("Stats – With Data") {
-    StatsView(
+    StatsOldView(
         focusDays: 12,
         reflectionDays: 7,
         recentFocus: "Build a calm, intentional journaling experience"
@@ -130,7 +130,7 @@ struct StatsView: View {
 }
 
 #Preview("Stats – Empty") {
-    StatsView(
+    StatsOldView(
         focusDays: 0,
         reflectionDays: 0,
         recentFocus: nil

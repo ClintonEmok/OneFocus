@@ -91,7 +91,7 @@ struct TodayPagerView: View {
                 }
 
         case .stats:
-            StatsView(
+            StatsOldView(
                 focusDays: 0,
                 reflectionDays: 0,
                 recentFocus: nil

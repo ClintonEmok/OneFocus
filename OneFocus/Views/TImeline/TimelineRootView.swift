@@ -93,12 +93,23 @@ struct TimelineRootView: View {
             )
 
         case .stats:
-            StatsView(
-                focusDays: focusDays,
-                reflectionDays: reflectionDays,
-                recentFocus: recentFocus
-            )
+            statsView
         }
+    }
+
+    // MARK: - Stats View (NEW)
+
+    private var statsView: some View {
+        let scope = StatsScope.week(
+            start: startOfWeek(for: today)
+        )
+
+        let summary = StatsBuilder.build(
+            entries: allEntries,
+            scope: scope
+        )
+
+        return StatsView(summary: summary)
     }
 
     // MARK: - Combined Gesture
@@ -218,7 +229,6 @@ struct TimelineRootView: View {
 
         lastActiveDay = today
 
-        // Snap back to today if user was viewing a day
         if case .day = zoom {
             transition(to: .day(today))
         }
@@ -294,25 +304,11 @@ struct TimelineRootView: View {
         )
         .compactMapValues { $0.first }
     }
-
-    // MARK: - Stats Derived
-
-    private var focusDays: Int {
-        allEntries.filter { !$0.focus.isEmpty }.count
-    }
-
-    private var reflectionDays: Int {
-        allEntries.filter { $0.reflection != nil }.count
-    }
-
-    private var recentFocus: String? {
-        allEntries.first { !$0.focus.isEmpty }?.focus
-    }
 }
 
 // MARK: - Preview
 
-#Preview("Timeline Root – Midnight Rollover") {
+#Preview("Timeline Root – Weekly Stats") {
     TimelineRootView()
         .preferredColorScheme(.dark)
         .modelContainer(for: DailyEntry.self, inMemory: true)
