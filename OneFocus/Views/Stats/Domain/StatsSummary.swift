@@ -19,14 +19,19 @@ struct StatsSummary: Equatable {
     /// Number of days with a reflection written
     let reflectionDays: Int
 
-    /// Reflection / focus ratio (0.0 – 1.0)
-    let completionRate: Double
 
     /// Most recent non-empty focus in this period
     let mostRecentFocus: String?
 
     /// Total number of entries in this scope
     let entriesCount: Int
+    // MARK: - Derived
+
+      /// reflectionDays / focusDays
+      var completionRate: Double {
+          guard focusDays > 0 else { return 0 }
+          return Double(reflectionDays) / Double(focusDays)
+      }
 }
 
 // MARK: - Convenience
@@ -43,3 +48,5 @@ extension StatsSummary {
         Int((completionRate * 100).rounded())
     }
 }
+
+

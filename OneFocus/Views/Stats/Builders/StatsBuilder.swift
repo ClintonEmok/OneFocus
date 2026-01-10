@@ -27,11 +27,6 @@ enum StatsBuilder {
             $0.reflection != nil
         }.count
 
-        let completionRate: Double = {
-            guard focusDays > 0 else { return 0 }
-            return Double(reflectionDays) / Double(focusDays)
-        }()
-
         let mostRecentFocus = scopedEntries
             .first { !$0.focus.isEmpty }
             .map { $0.focus }
@@ -40,7 +35,6 @@ enum StatsBuilder {
             scope: scope,
             focusDays: focusDays,
             reflectionDays: reflectionDays,
-            completionRate: completionRate,
             mostRecentFocus: mostRecentFocus,
             entriesCount: scopedEntries.count
         )

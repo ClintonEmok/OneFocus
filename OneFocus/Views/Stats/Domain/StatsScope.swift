@@ -2,13 +2,11 @@
 //  StatsScope.swift
 //  OneFocus
 //
-//  Created by Clinton Emok on 10/01/2026.
-//
 
 import Foundation
 
 /// Defines the temporal scope for stats
-/// (weekly now, monthly later)
+/// Weekly now, monthly later
 enum StatsScope: Equatable {
 
     case week(start: Date)
@@ -19,7 +17,7 @@ enum StatsScope: Equatable {
     var title: String {
         switch self {
         case .week:
-            return "This week"
+            return "Last week"
         case .month:
             return "This month"
         }
@@ -30,6 +28,7 @@ enum StatsScope: Equatable {
         formatter.dateStyle = .medium
 
         switch self {
+
         case .week(let start):
             let end = Calendar.current.date(
                 byAdding: .day,
@@ -44,7 +43,7 @@ enum StatsScope: Equatable {
         }
     }
 
-    // MARK: - Period helpers (for navigation later)
+    // MARK: - Period Helpers
 
     var startDate: Date {
         switch self {
@@ -54,6 +53,8 @@ enum StatsScope: Equatable {
         }
     }
 }
+
+// MARK: - Containment
 
 extension StatsScope {
 

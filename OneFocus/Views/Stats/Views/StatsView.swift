@@ -2,128 +2,108 @@
 //  StatsView.swift
 //  OneFocus
 //
-//  Created by Clinton Emok on 10/01/2026.
-//
 
 import SwiftUI
 
-/// Read-only stats surface shown when navigating into the future
-/// Calm, reflective, and period-aware
+/// Calm, non-navigable weekly stats surface
 struct StatsView: View {
-
-    // MARK: - Input
 
     let summary: StatsSummary
 
-    // MARK: - Body
-
     var body: some View {
         ZStack {
-            background
+
+            Color.background
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
+
                 Spacer()
 
                 header
 
                 Spacer().frame(height: 32)
 
-                if summary.isEmpty {
-                    emptyState
-                } else {
-                    metrics
+                metrics
+
+                Spacer().frame(height: 32)
+
+                if let focus = summary.mostRecentFocus {
+                    recentFocus(focus)
                 }
 
                 Spacer()
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 32)
         }
-    }
-
-    // MARK: - Background
-
-    private var background: Color {
-        Color.background.opacity(0.97)
     }
 
     // MARK: - Header
 
     private var header: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             Text(summary.scope.title)
                 .font(.title3.weight(.semibold))
-                .foregroundColor(.primaryText)
-                .multilineTextAlignment(.center)
+                .foregroundColor(.primary)
 
             Text(summary.scope.subtitle)
                 .font(.footnote)
-                .foregroundColor(.secondaryText.opacity(0.6))
-                .multilineTextAlignment(.center)
+                .foregroundColor(.secondary.opacity(0.7))
         }
+        .multilineTextAlignment(.center)
     }
 
     // MARK: - Metrics
 
     private var metrics: some View {
-        VStack(spacing: 32) {
+        VStack(spacing: 28) {
 
             metric(
-                number: summary.focusDays,
+                value: summary.focusDays,
                 label: "Days you set a focus"
             )
 
             metric(
-                number: summary.reflectionDays,
+                value: summary.reflectionDays,
                 label: "Days you reflected"
             )
 
-            metric(
-                number: summary.completionPercentage,
-                label: "Completion rate",
-                suffix: "%"
-            )
-
-            if let recentFocus = summary.mostRecentFocus {
-                recentFocusView(recentFocus)
+            if summary.focusDays > 0 {
+                metric(
+                    value: Int(summary.completionRate * 100),
+                    label: "Completion rate",
+                    suffix: "%"
+                )
             }
         }
     }
 
     private func metric(
-        number: Int,
+        value: Int,
         label: String,
-        suffix: String? = nil
+        suffix: String = ""
     ) -> some View {
+
         VStack(spacing: 6) {
-            Text("\(number)\(suffix ?? "")")
-                .font(.system(size: 44, weight: .semibold))
-                .foregroundColor(.primaryText)
+            Text("\(value)\(suffix)")
+                .font(.system(size: 42, weight: .semibold))
+                .foregroundColor(.primary)
 
             Text(label)
                 .font(.footnote)
-                .foregroundColor(Color.secondaryText.opacity(0.7))
+                .foregroundColor(.secondary.opacity(0.7))
                 .multilineTextAlignment(.center)
         }
     }
 
     // MARK: - Recent Focus
 
-    private func recentFocusView(_ text: String) -> some View {
+    private func recentFocus(_ text: String) -> some View {
         Text("“\(text)”")
             .font(.footnote)
-            .foregroundColor(Color.secondaryText.opacity(0.7))
+            .foregroundColor(.secondary.opacity(0.7))
             .multilineTextAlignment(.center)
-            .padding(.top, 12)
-    }
-
-    // MARK: - Empty State
-
-    private var emptyState: some View {
-        Text("You’ll see patterns here once you’ve captured a few days.")
-            .font(.footnote)
-            .foregroundColor(Color.secondaryText.opacity(0.6))
-            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
     }
 }
 #Preview("Stats – Weekly with Data") {
@@ -132,7 +112,6 @@ struct StatsView: View {
             scope: .week(start: Calendar.current.startOfDay(for: Date())),
             focusDays: 5,
             reflectionDays: 3,
-            completionRate: 0.6,
             mostRecentFocus: "Ship TimelineRootView",
             entriesCount: 7
         )
@@ -146,7 +125,6 @@ struct StatsView: View {
             scope: .week(start: Calendar.current.startOfDay(for: Date())),
             focusDays: 0,
             reflectionDays: 0,
-            completionRate: 0,
             mostRecentFocus: nil,
             entriesCount: 0
         )
@@ -160,7 +138,6 @@ struct StatsView: View {
             scope: .month(start: Calendar.current.startOfDay(for: Date())),
             focusDays: 18,
             reflectionDays: 12,
-            completionRate: 0.66,
             mostRecentFocus: "Slow down decisions",
             entriesCount: 30
         )
