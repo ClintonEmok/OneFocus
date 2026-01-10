@@ -9,12 +9,20 @@ import SwiftUI
 import SwiftData
 
 struct ContentView: View {
-    var body: some View {
-        ZStack {
-            Color.background
-                .ignoresSafeArea()
+    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
 
-            TimelineRootView()
+    var body: some View {
+        Group {
+            if hasSeenOnboarding {
+                ZStack {
+                    Color.background
+                        .ignoresSafeArea()
+
+                    TimelineRootView()
+                }
+            } else {
+                OnboardingView(hasSeenOnboarding: $hasSeenOnboarding)
+            }
         }
     }
 }
