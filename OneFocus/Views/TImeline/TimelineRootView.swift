@@ -57,6 +57,7 @@ struct TimelineRootView: View {
         }
         .onAppear {
             boundaryHaptic.prepare()
+            print("🔥 TimelineRootView appeared")
             handleMidnightRolloverIfNeeded()
         }
         .onReceive(
@@ -221,11 +222,10 @@ struct TimelineRootView: View {
 
     private func handleMidnightRolloverIfNeeded() {
         let today = Calendar.current.startOfDay(for: Date())
-
-        guard lastActiveDay < today else { return }
-
-        finalizeDay(lastActiveDay)
         ensureTodayEntryExists(today)
+        guard lastActiveDay < today else { return }
+        finalizeDay(lastActiveDay)
+        
 
         lastActiveDay = today
 
@@ -245,13 +245,18 @@ struct TimelineRootView: View {
     }
 
     private func ensureTodayEntryExists(_ today: Date) {
-        guard entry(for: today) == nil else { return }
+        if let existing = entry(for: today) {
+            print("🟢 DailyEntry already exists for \(today)")
+            return
+        }
 
         let entry = DailyEntry(date: today)
         entry.openedAt = Date()
 
         modelContext.insert(entry)
         try? modelContext.save()
+
+        print("🆕 Seeded DailyEntry for \(today)")
     }
 
     // MARK: - Entry Lookup
@@ -308,8 +313,39 @@ struct TimelineRootView: View {
 
 // MARK: - Preview
 
-#Preview("Timeline Root – Weekly Stats") {
-    TimelineRootView()
+#Preview("Timeline Root – Preview") {
+    let container = try! ModelContainer(
+        for: DailyEntry.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+
+    return TimelineRootView()
+        .modelContainer(container)
         .preferredColorScheme(.dark)
-        .modelContainer(for: DailyEntry.self, inMemory: true)
+}
+#Preview("Timeline Root – Fixed Preview") {
+    let container = try! ModelContainer(
+        for: DailyEntry.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+
+    let context = container.mainContext
+    let cal = Calendar.current
+    let today = cal.startOfDay(for: Date())
+
+    // Seed today
+    let todayEntry = DailyEntry(date: today, focus: "Preview focus")
+    todayEntry.openedAt = Date()
+    context.insert(todayEntry)
+
+    // Seed yesterday
+    let yesterday = cal.date(byAdding: .day, value: -1, to: today)!
+    let pastEntry = DailyEntry(date: yesterday, focus: "Yesterday")
+    pastEntry.savedAt = Date()
+    pastEntry.reflection = "Preview reflection"
+    context.insert(pastEntry)
+
+    return TimelineRootView()
+        .modelContainer(container)
+        .preferredColorScheme(.dark)
 }

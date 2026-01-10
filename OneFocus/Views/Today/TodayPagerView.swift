@@ -61,7 +61,7 @@ struct TodayPagerView: View {
                     .frame(width: pageWidth)
             }
             .offset(x: dragOffset)
-            .gesture(horizontalSwipeGesture)
+            .simultaneousGesture(horizontalSwipeGesture)
             .animation(
                 .interactiveSpring(
                     response: 0.32,
