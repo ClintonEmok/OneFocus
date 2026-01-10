@@ -20,6 +20,10 @@ struct TimelineRootView: View {
 
     @State private var dragOffset: CGSize = .zero
 
+    /// Tracks last active day to detect midnight rollover
+    @State private var lastActiveDay: Date =
+        Calendar.current.startOfDay(for: Date())
+
     // MARK: - Constants
 
     private let horizontalThreshold: CGFloat = 80
@@ -35,7 +39,7 @@ struct TimelineRootView: View {
     var body: some View {
         ZStack {
 
-            // Background parallax
+            // Background
             Color.background
                 .ignoresSafeArea()
                 .offset(x: dragOffset.width * parallaxFactor)
@@ -53,6 +57,14 @@ struct TimelineRootView: View {
         }
         .onAppear {
             boundaryHaptic.prepare()
+            handleMidnightRolloverIfNeeded()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: UIApplication.willEnterForegroundNotification
+            )
+        ) { _ in
+            handleMidnightRolloverIfNeeded()
         }
     }
 
@@ -110,7 +122,7 @@ struct TimelineRootView: View {
             }
     }
 
-    // MARK: - Horizontal Navigation (time)
+    // MARK: - Horizontal Navigation
 
     private func handleHorizontalSwipe(_ dx: CGFloat) {
         guard abs(dx) > horizontalThreshold else { return }
@@ -157,11 +169,10 @@ struct TimelineRootView: View {
         }
     }
 
-    // MARK: - Vertical Zoom (scale)
+    // MARK: - Vertical Zoom
 
     private func handleVerticalSwipe(_ dy: CGFloat) {
         guard abs(dy) > verticalThreshold else { return }
-
         dy < 0 ? zoomOut() : zoomIn()
     }
 
@@ -192,6 +203,52 @@ struct TimelineRootView: View {
     private func transition(to newZoom: TimelineZoom) {
         withAnimation(.easeInOut(duration: 0.3)) {
             zoom = newZoom
+        }
+    }
+
+    // MARK: - Midnight Rollover
+
+    private func handleMidnightRolloverIfNeeded() {
+        let today = Calendar.current.startOfDay(for: Date())
+
+        guard lastActiveDay < today else { return }
+
+        finalizeDay(lastActiveDay)
+        ensureTodayEntryExists(today)
+
+        lastActiveDay = today
+
+        // Snap back to today if user was viewing a day
+        if case .day = zoom {
+            transition(to: .day(today))
+        }
+    }
+
+    private func finalizeDay(_ day: Date) {
+        guard let entry = entry(for: day) else { return }
+
+        if !entry.focus.isEmpty && entry.savedAt == nil {
+            entry.savedAt = Date()
+        }
+
+        try? modelContext.save()
+    }
+
+    private func ensureTodayEntryExists(_ today: Date) {
+        guard entry(for: today) == nil else { return }
+
+        let entry = DailyEntry(date: today)
+        entry.openedAt = Date()
+
+        modelContext.insert(entry)
+        try? modelContext.save()
+    }
+
+    // MARK: - Entry Lookup
+
+    private func entry(for date: Date) -> DailyEntry? {
+        allEntries.first {
+            Calendar.current.isDate($0.date, inSameDayAs: date)
         }
     }
 
@@ -228,7 +285,7 @@ struct TimelineRootView: View {
         )!
     }
 
-    // MARK: - Entries Derived
+    // MARK: - Derived Data
 
     private var entriesByDay: [Date: DailyEntry] {
         Dictionary(
@@ -255,7 +312,7 @@ struct TimelineRootView: View {
 
 // MARK: - Preview
 
-#Preview("Timeline Root") {
+#Preview("Timeline Root – Midnight Rollover") {
     TimelineRootView()
         .preferredColorScheme(.dark)
         .modelContainer(for: DailyEntry.self, inMemory: true)

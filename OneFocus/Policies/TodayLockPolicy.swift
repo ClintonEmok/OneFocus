@@ -9,19 +9,16 @@ import Foundation
 
 enum TodayLockPolicy {
 
-    static let lockDuration: TimeInterval = 1 * 60 // 30 minutes
+    static let lockDuration: TimeInterval = 30 * 60
 
-    static func isLocked(entry: DailyEntry) -> Bool {
-        guard let openedAt = entry.openedAt else { return false }
+    static func hasTimerExpired(openedAt: Date?) -> Bool {
+        guard let openedAt else { return false }
         return Date().timeIntervalSince(openedAt) >= lockDuration
     }
 
-    static func remainingSeconds(entry: DailyEntry) -> Int? {
-        guard let openedAt = entry.openedAt else { return nil }
-
-        let elapsed = Date().timeIntervalSince(openedAt)
-        let remaining = lockDuration - elapsed
-
+    static func remainingSeconds(openedAt: Date?) -> Int? {
+        guard let openedAt else { return nil }
+        let remaining = lockDuration - Date().timeIntervalSince(openedAt)
         return remaining > 0 ? Int(remaining) : nil
     }
 }

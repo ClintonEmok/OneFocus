@@ -1,38 +1,36 @@
 import SwiftUI
-import UIKit
+
+// MARK: - Mode
 
 enum TodayMode {
     case focus
     case reflection
 }
 
+// MARK: - Today View
+
 struct TodayView: View {
 
-    // MARK: - Input (Bindings)
+    // MARK: - Input
 
     let date: Date
+
     @Binding var focusText: String
     @Binding var reflectionText: String
+
     let openedAt: Date?
-    let lockDuration: TimeInterval
+
+    /// Data-driven (savedAt != nil)
     let isLocked: Bool
 
-    // MARK: - Derived
-
-    private var isEmptyDay: Bool {
-        focusText.isEmpty &&
-        reflectionText.isEmpty &&
-        openedAt == nil
-    }
+    /// Semantic (today only)
+    let isEditable: Bool
 
     // MARK: - State
 
     @State private var mode: TodayMode = .focus
-    @State private var showFocusPlaceholder = true
-    @State private var showReflectionPlaceholder = true
-
-    @State private var focusOpacity: CGFloat = 1.0
-    @State private var hasHandledLock = false
+    @State private var showFocusPlaceholder = false
+    @State private var showReflectionPlaceholder = false
 
     @FocusState private var isFocused: Bool
 
@@ -43,29 +41,22 @@ struct TodayView: View {
     private let lineSpacing: CGFloat = 6
     private let editorHeight: CGFloat = 220
 
-    // MARK: - Gesture
-
-    private let swipeLockThreshold: CGFloat = 90
-
-    // MARK: - Body (Timeline driven)
+    // MARK: - Body
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             content(now: context.date)
         }
-        .onChange(of: isLocked) { _, locked in
-            handleLockChange(locked)
-        }
     }
 
-    // MARK: - Main content
+    // MARK: - Main Content
 
     private func content(now: Date) -> some View {
         ZStack {
 
             backgroundColor
                 .ignoresSafeArea()
-                .animation(.easeInOut(duration: 0.32), value: mode)
+                .animation(.easeInOut(duration: 0.25), value: mode)
 
             VStack(spacing: 0) {
 
@@ -73,102 +64,76 @@ struct TodayView: View {
                 VStack(spacing: 6) {
                     Text(formattedDate(date))
                         .font(.caption.weight(.medium))
-                        .foregroundColor(.secondaryText)
+                        .foregroundColor(.secondary)
                         .textCase(.uppercase)
                         .tracking(0.6)
 
                     if mode == .focus,
-                       let remaining = remainingSeconds(now: now) {
+                       let remaining = TodayLockPolicy.remainingSeconds(openedAt: openedAt),
+                       isEditable,
+                       !isLocked {
+
                         Text(formattedTime(remaining))
                             .font(.caption)
-                            .foregroundColor(.secondaryText.opacity(0.8))
+                            .foregroundColor(.secondary.opacity(0.7))
                     }
                 }
                 .padding(.top, 24)
 
                 Spacer()
 
-                // Centered content
+                // Center content
                 ZStack {
-
-                    if isEmptyDay {
-                        emptyDayContent
+                    if mode == .focus {
+                        focusContent
                     }
 
-                    if !isEmptyDay {
-
-                        if mode == .focus {
-                            focusContent
-                                .contentShape(Rectangle())
-                                .highPriorityGesture(
-                                    isLocked ? nil : swipeDownToLockGesture
-                                )
-                        }
-
-                        if mode == .reflection {
-                            reflectionContent
-                        }
+                    if mode == .reflection {
+                        reflectionContent
                     }
                 }
-                .animation(.easeInOut(duration: 0.32), value: mode)
+                .animation(.easeInOut(duration: 0.25), value: mode)
 
                 Spacer()
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { handleDoubleTap() }
+        .onTapGesture(count: 2) {
+            handleDoubleTap()
+        }
         .onAppear {
             showFocusPlaceholder = focusText.isEmpty
             showReflectionPlaceholder = reflectionText.isEmpty
-            if !isLocked && !isEmptyDay {
+
+            if isEditable && !isLocked {
                 isFocused = true
             }
         }
     }
 
-    // MARK: - Countdown
-
-    private func remainingSeconds(now: Date) -> Int? {
-        guard let openedAt else { return nil }
-        let elapsed = now.timeIntervalSince(openedAt)
-        let remaining = lockDuration - elapsed
-        return remaining > 0 ? Int(remaining) : nil
-    }
-
-    // MARK: - Empty Day
-
-    private var emptyDayContent: some View {
-        Text("No entry for this day.")
-            .font(.footnote)
-            .foregroundColor(Color.secondaryText.opacity(0.6))
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 32)
-    }
-
-    // MARK: - Focus content
+    // MARK: - Focus Content
 
     private var focusContent: some View {
         ZStack {
 
-            if isLocked {
+            // Read-only
+            if !isEditable || isLocked {
                 Text(focusText)
                     .font(focusFont)
-                    .foregroundColor(.primaryText)
-                    .opacity(focusOpacity)
+                    .foregroundColor(.primary)
                     .multilineTextAlignment(.center)
                     .lineSpacing(lineSpacing)
-//                    .padding(.top, -30)
-                    .padding(.bottom, 48)
                     .padding(.horizontal, 24)
             }
 
-            if !isLocked {
+            // Editable
+            if isEditable && !isLocked {
                 editor(
                     text: $focusText,
-                    showPlaceholder: showFocusPlaceholder,
                     placeholder: "What matters most today?",
+                    showPlaceholder: showFocusPlaceholder,
                     font: focusFont,
-                    accent: .accentPurple,
+                    accent: .purple,
                     onChange: { showFocusPlaceholder = $0.isEmpty }
                 )
             }
@@ -176,26 +141,42 @@ struct TodayView: View {
         .frame(height: editorHeight)
     }
 
-    // MARK: - Reflection content
+    // MARK: - Reflection Content
 
     private var reflectionContent: some View {
-        editor(
-            text: $reflectionText,
-            showPlaceholder: showReflectionPlaceholder,
-            placeholder: "Take a moment to reflect…",
-            font: reflectionFont,
-            accent: Color.accentPurple.opacity(0.7),
-            onChange: { showReflectionPlaceholder = $0.isEmpty }
-        )
+        ZStack {
+
+            // Read-only
+            if !isEditable {
+                Text(reflectionText)
+                    .font(reflectionFont)
+                    .foregroundColor(.primary.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(lineSpacing)
+                    .padding(.horizontal, 24)
+            }
+
+            // Editable (only after lock)
+            if isEditable && isLocked {
+                editor(
+                    text: $reflectionText,
+                    placeholder: "Take a moment to reflect…",
+                    showPlaceholder: showReflectionPlaceholder,
+                    font: reflectionFont,
+                    accent: .purple.opacity(0.7),
+                    onChange: { showReflectionPlaceholder = $0.isEmpty }
+                )
+            }
+        }
         .frame(height: editorHeight)
     }
 
-    // MARK: - Shared editor
+    // MARK: - Shared Editor
 
     private func editor(
         text: Binding<String>,
-        showPlaceholder: Bool,
         placeholder: String,
+        showPlaceholder: Bool,
         font: Font,
         accent: Color,
         onChange: @escaping (String) -> Void
@@ -206,7 +187,7 @@ struct TodayView: View {
             if showPlaceholder {
                 Text(placeholder)
                     .font(font)
-                    .foregroundColor(.secondaryText.opacity(0.5))
+                    .foregroundColor(.secondary.opacity(0.5))
                     .multilineTextAlignment(.center)
                     .lineSpacing(lineSpacing)
                     .padding(.top, 28)
@@ -233,157 +214,58 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - Swipe down to lock
-
-    private var swipeDownToLockGesture: some Gesture {
-        DragGesture(minimumDistance: 20)
-            .onEnded { value in
-                guard value.translation.height > swipeLockThreshold else { return }
-                isFocused = false
-            }
-    }
-
-    // MARK: - Lock handling (NEW)
-
-    private func handleLockChange(_ locked: Bool) {
-        guard locked, !hasHandledLock else { return }
-        hasHandledLock = true
-
-        // Haptic
-        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-
-        // UI settle
-        withAnimation(.easeOut(duration: 0.25)) {
-            focusOpacity = 0.85
-        }
-
-        // End editing
-        isFocused = false
-    }
-
     // MARK: - Helpers
 
     private var backgroundColor: Color {
         mode == .focus
         ? Color.background
-        : Color.background.opacity(0.96)
+        : Color.background.opacity(0.95)
     }
 
     private func handleDoubleTap() {
-        guard isLocked, !isEmptyDay else { return }
-        withAnimation(.easeInOut(duration: 0.32)) {
+        guard isLocked else { return }
+
+        withAnimation(.easeInOut(duration: 0.25)) {
             mode = (mode == .focus) ? .reflection : .focus
         }
     }
 }
 
-#Preview("Focus – Editable") {
-    TodayViewEditablePreview()
-        .preferredColorScheme(.dark)
+// MARK: - Previews
+
+#Preview("Today – Focus Editable") {
+    TodayView(
+        date: Date(),
+        focusText: .constant(""),
+        reflectionText: .constant(""),
+        openedAt: Date(),
+        isLocked: false,
+        isEditable: true
+    )
+    .preferredColorScheme(.dark)
 }
 
-private struct TodayViewEditablePreview: View {
-    @State private var focus = ""
-    @State private var reflection = ""
+#Preview("Today – Focus Locked → Reflection") {
+    TodayView(
+        date: Date(),
+        focusText: .constant("Design TimelineRootView"),
+        reflectionText: .constant(""),
+        openedAt: Date(),
 
-    var body: some View {
-        TodayView(
-            date: Date(),
-            focusText: $focus,
-            reflectionText: $reflection,
-            openedAt: Date(),
-            lockDuration: 30 * 60,
-            isLocked: false
-        )
-    }
+        isLocked: true,
+        isEditable: true
+    )
+    .preferredColorScheme(.dark)
 }
 
-#Preview("Lock Aftermath") {
-    TodayViewLockAftermathPreview()
-        .preferredColorScheme(.dark)
-}
-
-private struct TodayViewLockAftermathPreview: View {
-    @State private var focus = "Finish the TodayView lock aftermath UX"
-    @State private var reflection = ""
-    @State private var locked = false
-
-    var body: some View {
-        TodayView(
-            date: Date(),
-            focusText: $focus,
-            reflectionText: $reflection,
-            openedAt: Date().addingTimeInterval(-25 * 60),
-            lockDuration: 30 * 60,
-            isLocked: locked
-        )
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                withAnimation {
-                    locked = true
-                }
-            }
-        }
-    }
-}
-#Preview("Focus – Locked") {
-    TodayViewLockedPreview()
-        .preferredColorScheme(.dark)
-}
-
-private struct TodayViewLockedPreview: View {
-    @State private var focus = "Build a calm, intentional journaling experience"
-    @State private var reflection = ""
-
-    var body: some View {
-        TodayView(
-            date: Date(),
-            focusText: $focus,
-            reflectionText: $reflection,
-            openedAt: Date().addingTimeInterval(-2 * 60 * 60),
-            lockDuration: 30 * 60,
-            isLocked: true
-        )
-    }
-}
-#Preview("Reflection") {
-    TodayViewReflectionPreview()
-        .preferredColorScheme(.dark)
-}
-
-private struct TodayViewReflectionPreview: View {
-    @State private var focus = "Ship the lock aftermath redesign"
-    @State private var reflection = "The haptic + UI settle feels much more natural."
-
-    var body: some View {
-        TodayView(
-            date: Date(),
-            focusText: $focus,
-            reflectionText: $reflection,
-            openedAt: Date().addingTimeInterval(-3 * 60 * 60),
-            lockDuration: 30 * 60,
-            isLocked: true
-        )
-    }
-}
-
-#Preview("Empty Day") {
-    TodayViewEmptyDayPreview()
-        .preferredColorScheme(.dark)
-}
-
-private struct TodayViewEmptyDayPreview: View {
-    @State private var focus = ""
-    @State private var reflection = ""
-
-    var body: some View {
-        TodayView(
-            date: Calendar.current.date(byAdding: .day, value: -4, to: Date())!,
-            focusText: $focus,
-            reflectionText: $reflection,
-            openedAt: nil,
-            lockDuration: 30 * 60,
-            isLocked: false
-        )
-    }
+#Preview("Past Day – Read Only") {
+    TodayView(
+        date: Calendar.current.date(byAdding: .day, value: -2, to: Date())!,
+        focusText: .constant("Ship month view"),
+        reflectionText: .constant("The vertical zoom felt right."),
+        openedAt: nil,
+        isLocked: true,
+        isEditable: false
+    )
+    .preferredColorScheme(.dark)
 }

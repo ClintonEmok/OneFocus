@@ -83,8 +83,8 @@ struct HistoryTimelineView: View {
             focusText: .constant(""),
             reflectionText: .constant(""),
             openedAt: nil,
-            lockDuration: 30 * 60,
-            isLocked: true
+            isLocked: true,
+            isEditable: false
         )
     }
 

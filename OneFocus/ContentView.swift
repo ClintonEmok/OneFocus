@@ -14,7 +14,7 @@ struct ContentView: View {
             Color.background
                 .ignoresSafeArea()
 
-            TodayViewContainer()
+            TimelineRootView()
         }
     }
 }
