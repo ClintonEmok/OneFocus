@@ -1,21 +1,18 @@
 import SwiftUI
-
-// MARK: - Mode
+import UIKit
 
 enum TodayMode {
     case focus
     case reflection
 }
 
-// MARK: - Today View
-
 struct TodayView: View {
 
-    // MARK: - Input
+    // MARK: - Input (Bindings)
 
     let date: Date
-    let focusText: String
-    let reflectionText: String
+    @Binding var focusText: String
+    @Binding var reflectionText: String
     let openedAt: Date?
     let lockDuration: TimeInterval
     let isLocked: Bool
@@ -31,11 +28,11 @@ struct TodayView: View {
     // MARK: - State
 
     @State private var mode: TodayMode = .focus
-    @State private var draftFocus = ""
-    @State private var draftReflection = ""
-
     @State private var showFocusPlaceholder = true
     @State private var showReflectionPlaceholder = true
+
+    @State private var focusOpacity: CGFloat = 1.0
+    @State private var hasHandledLock = false
 
     @FocusState private var isFocused: Bool
 
@@ -56,6 +53,9 @@ struct TodayView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             content(now: context.date)
         }
+        .onChange(of: isLocked) { _, locked in
+            handleLockChange(locked)
+        }
     }
 
     // MARK: - Main content
@@ -69,8 +69,7 @@ struct TodayView: View {
 
             VStack(spacing: 0) {
 
-                // MARK: - Date + timer
-
+                // Date + timer
                 VStack(spacing: 6) {
                     Text(formattedDate(date))
                         .font(.caption.weight(.medium))
@@ -89,13 +88,11 @@ struct TodayView: View {
 
                 Spacer()
 
-                // MARK: - Centered content
-
+                // Centered content
                 ZStack {
 
                     if isEmptyDay {
                         emptyDayContent
-                            .transition(.opacity)
                     }
 
                     if !isEmptyDay {
@@ -119,16 +116,10 @@ struct TodayView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            handleDoubleTap()
-        }
+        .onTapGesture(count: 2) { handleDoubleTap() }
         .onAppear {
-            draftFocus = focusText
-            draftReflection = reflectionText
-
             showFocusPlaceholder = focusText.isEmpty
             showReflectionPlaceholder = reflectionText.isEmpty
-
             if !isLocked && !isEmptyDay {
                 isFocused = true
             }
@@ -160,17 +151,20 @@ struct TodayView: View {
         ZStack {
 
             if isLocked {
-                Text(draftFocus)
+                Text(focusText)
                     .font(focusFont)
                     .foregroundColor(.primaryText)
+                    .opacity(focusOpacity)
                     .multilineTextAlignment(.center)
                     .lineSpacing(lineSpacing)
-                    .padding(.horizontal, 32)
+//                    .padding(.top, -30)
+                    .padding(.bottom, 48)
+                    .padding(.horizontal, 24)
             }
 
             if !isLocked {
                 editor(
-                    text: $draftFocus,
+                    text: $focusText,
                     showPlaceholder: showFocusPlaceholder,
                     placeholder: "What matters most today?",
                     font: focusFont,
@@ -186,7 +180,7 @@ struct TodayView: View {
 
     private var reflectionContent: some View {
         editor(
-            text: $draftReflection,
+            text: $reflectionText,
             showPlaceholder: showReflectionPlaceholder,
             placeholder: "Take a moment to reflect…",
             font: reflectionFont,
@@ -218,7 +212,6 @@ struct TodayView: View {
                     .padding(.top, 28)
                     .padding(.horizontal, 32)
                     .allowsHitTesting(false)
-                    .transition(.opacity)
             }
 
             TextEditor(text: text)
@@ -240,24 +233,32 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - Swipe down to lock (focus only)
+    // MARK: - Swipe down to lock
 
     private var swipeDownToLockGesture: some Gesture {
         DragGesture(minimumDistance: 20)
             .onEnded { value in
-                guard
-                    mode == .focus,
-                    !isLocked,
-                    value.translation.height > swipeLockThreshold
-                else { return }
-
-                lockNow()
+                guard value.translation.height > swipeLockThreshold else { return }
+                isFocused = false
             }
     }
 
-    private func lockNow() {
+    // MARK: - Lock handling (NEW)
+
+    private func handleLockChange(_ locked: Bool) {
+        guard locked, !hasHandledLock else { return }
+        hasHandledLock = true
+
+        // Haptic
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+
+        // UI settle
+        withAnimation(.easeOut(duration: 0.25)) {
+            focusOpacity = 0.85
+        }
+
+        // End editing
         isFocused = false
-        // Actual lock persistence happens in container later
     }
 
     // MARK: - Helpers
@@ -270,9 +271,119 @@ struct TodayView: View {
 
     private func handleDoubleTap() {
         guard isLocked, !isEmptyDay else { return }
-
         withAnimation(.easeInOut(duration: 0.32)) {
             mode = (mode == .focus) ? .reflection : .focus
         }
+    }
+}
+
+#Preview("Focus – Editable") {
+    TodayViewEditablePreview()
+        .preferredColorScheme(.dark)
+}
+
+private struct TodayViewEditablePreview: View {
+    @State private var focus = ""
+    @State private var reflection = ""
+
+    var body: some View {
+        TodayView(
+            date: Date(),
+            focusText: $focus,
+            reflectionText: $reflection,
+            openedAt: Date(),
+            lockDuration: 30 * 60,
+            isLocked: false
+        )
+    }
+}
+
+#Preview("Lock Aftermath") {
+    TodayViewLockAftermathPreview()
+        .preferredColorScheme(.dark)
+}
+
+private struct TodayViewLockAftermathPreview: View {
+    @State private var focus = "Finish the TodayView lock aftermath UX"
+    @State private var reflection = ""
+    @State private var locked = false
+
+    var body: some View {
+        TodayView(
+            date: Date(),
+            focusText: $focus,
+            reflectionText: $reflection,
+            openedAt: Date().addingTimeInterval(-25 * 60),
+            lockDuration: 30 * 60,
+            isLocked: locked
+        )
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation {
+                    locked = true
+                }
+            }
+        }
+    }
+}
+#Preview("Focus – Locked") {
+    TodayViewLockedPreview()
+        .preferredColorScheme(.dark)
+}
+
+private struct TodayViewLockedPreview: View {
+    @State private var focus = "Build a calm, intentional journaling experience"
+    @State private var reflection = ""
+
+    var body: some View {
+        TodayView(
+            date: Date(),
+            focusText: $focus,
+            reflectionText: $reflection,
+            openedAt: Date().addingTimeInterval(-2 * 60 * 60),
+            lockDuration: 30 * 60,
+            isLocked: true
+        )
+    }
+}
+#Preview("Reflection") {
+    TodayViewReflectionPreview()
+        .preferredColorScheme(.dark)
+}
+
+private struct TodayViewReflectionPreview: View {
+    @State private var focus = "Ship the lock aftermath redesign"
+    @State private var reflection = "The haptic + UI settle feels much more natural."
+
+    var body: some View {
+        TodayView(
+            date: Date(),
+            focusText: $focus,
+            reflectionText: $reflection,
+            openedAt: Date().addingTimeInterval(-3 * 60 * 60),
+            lockDuration: 30 * 60,
+            isLocked: true
+        )
+    }
+}
+
+#Preview("Empty Day") {
+    TodayViewEmptyDayPreview()
+        .preferredColorScheme(.dark)
+}
+
+private struct TodayViewEmptyDayPreview: View {
+    @State private var focus = ""
+    @State private var reflection = ""
+
+    var body: some View {
+        TodayView(
+            date: Calendar.current.date(byAdding: .day, value: -4, to: Date())!,
+            focusText: $focus,
+            reflectionText: $reflection,
+            openedAt: nil,
+            lockDuration: 30 * 60,
+            isLocked: false
+        )
     }
 }

@@ -1,5 +1,7 @@
 import SwiftUI
+import SwiftData
 import UIKit
+import Combine
 
 // MARK: - Timeline Page
 
@@ -11,6 +13,13 @@ enum TimelinePage: Equatable {
 // MARK: - Today Pager View
 
 struct TodayPagerView: View {
+
+    // MARK: - SwiftData
+
+    @Environment(\.modelContext) private var modelContext
+
+    @Query(sort: \DailyEntry.date, order: .reverse)
+    private var allEntries: [DailyEntry]
 
     // MARK: - State
 
@@ -24,6 +33,7 @@ struct TodayPagerView: View {
 
     private let pageWidth = UIScreen.main.bounds.width
     private let parallaxFactor: CGFloat = 0.35
+    private let lockDuration = TodayLockPolicy.lockDuration
 
     // MARK: - Haptics
 
@@ -76,10 +86,54 @@ struct TodayPagerView: View {
 
         case .stats:
             StatsView(
-                focusDays: mockStats.focusDays,
-                reflectionDays: mockStats.reflectionDays,
-                recentFocus: mockStats.recentFocus
+                focusDays: 0,
+                reflectionDays: 0,
+                recentFocus: nil
             )
+        }
+    }
+
+    // MARK: - Today View Factory (History-safe)
+
+    private func todayView(for date: Date) -> some View {
+        let day = Calendar.current.startOfDay(for: date)
+        let entry = entry(for: day)
+
+        return TodayView(
+            date: day,
+
+            focusText: Binding(
+                get: { entry?.focus ?? "" },
+                set: { newValue in
+                    // Only allow mutation for today
+                    if isToday(day), let entry {
+                        entry.focus = newValue
+                        handleFocusMutation(entry)
+                    }
+                }
+            ),
+
+            reflectionText: Binding(
+                get: { entry?.reflection ?? "" },
+                set: { newValue in
+                    if isToday(day), let entry {
+                        handleReflectionMutation(entry, newValue)
+                    }
+                }
+            ),
+
+            openedAt: entry?.openedAt,
+            lockDuration: lockDuration,
+            isLocked: entry?.savedAt != nil
+        )
+    }
+
+    // MARK: - Entry lookup
+
+    private func entry(for date: Date) -> DailyEntry? {
+        let day = Calendar.current.startOfDay(for: date)
+        return allEntries.first {
+            Calendar.current.isDate($0.date, inSameDayAs: day)
         }
     }
 
@@ -108,14 +162,14 @@ struct TodayPagerView: View {
                         if case .day(let date) = currentPage {
                             return date
                         }
-                        return Calendar.current.startOfDay(for: Date())
+                        return today
                     },
                     set: { newValue in
                         jump(to: newValue)
                         showingDatePicker = false
                     }
                 ),
-                in: ...Calendar.current.startOfDay(for: Date()),
+                in: ...today,
                 displayedComponents: [.date]
             )
             .datePickerStyle(.graphical)
@@ -138,10 +192,8 @@ struct TodayPagerView: View {
 
                 case .day(let date):
                     if translation > pageWidth * 0.25 {
-                        // ➡️ Past
                         moveToPreviousDay(from: date)
                     } else if translation < -pageWidth * 0.25 {
-                        // ⬅️ Future
                         if isToday(date) {
                             currentPage = .stats
                         } else {
@@ -151,7 +203,6 @@ struct TodayPagerView: View {
 
                 case .stats:
                     if translation > pageWidth * 0.25 {
-                        // ➡️ Back to Today
                         currentPage = .day(today)
                     } else {
                         boundaryHaptic.impactOccurred()
@@ -196,77 +247,33 @@ struct TodayPagerView: View {
         Calendar.current.isDate(date, inSameDayAs: today)
     }
 
-    // MARK: - Today View Factory
+    // MARK: - Persistence helpers (today only)
 
-    private func todayView(for date: Date) -> some View {
-        let key = Calendar.current.startOfDay(for: date)
-
-        let entry = mockStore[key] ?? MockEntry(
-            focus: "",
-            reflection: "",
-            openedAt: nil,
-            isLocked: true
-        )
-
-        return TodayView(
-            date: key,
-            focusText: entry.focus,
-            reflectionText: entry.reflection,
-            openedAt: entry.openedAt,
-            lockDuration: 30 * 60,
-            isLocked: entry.isLocked
-        )
-    }
-}
-
-
-// MARK: - Mock Data
-
-private struct MockEntry {
-    let focus: String
-    let reflection: String
-    let openedAt: Date?
-    let isLocked: Bool
-}
-
-private let mockStore: [Date: MockEntry] = {
-    let cal = Calendar.current
-    let today = cal.startOfDay(for: Date())
-
-    func day(_ offset: Int) -> Date {
-        cal.date(byAdding: .day, value: offset, to: today)!
+    private func handleFocusMutation(_ entry: DailyEntry) {
+        if TodayLockPolicy.isLocked(entry: entry),
+           entry.savedAt == nil {
+            entry.savedAt = Date()
+        }
+        try? modelContext.save()
     }
 
-    return [
-        day(0): .init(
-            focus: "",
-            reflection: "",
-            openedAt: Date(),
-            isLocked: false
-        ),
-        day(-1): .init(
-            focus: "Ship the Stats UX",
-            reflection: "Keeping it calm made everything click.",
-            openedAt: cal.date(byAdding: .hour, value: -8, to: day(-1)),
-            isLocked: true
-        ),
-        day(-2): .init(
-            focus: "Design empty-day UX",
-            reflection: "",
-            openedAt: cal.date(byAdding: .hour, value: -7, to: day(-2)),
-            isLocked: true
-        )
-    ]
-}()
-
-private let mockStats = (
-    focusDays: 12,
-    reflectionDays: 7,
-    recentFocus: "Build a calm, intentional journaling experience"
-)
+    private func handleReflectionMutation(
+        _ entry: DailyEntry,
+        _ newValue: String
+    ) {
+        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        entry.reflection = trimmed.isEmpty ? nil : trimmed
+        try? modelContext.save()
+    }
+}
 
 // MARK: - Preview
 
+#Preview("Today Pager – Focus Persistence") {
+    TodayPagerView()
+        .preferredColorScheme(.dark)
+        .modelContainer(for: DailyEntry.self, inMemory: true)
+}
 #Preview("Today + Stats Pager") {
     TodayPagerView()
         .preferredColorScheme(.dark)

@@ -7,76 +7,89 @@ struct TodayViewContainer: View {
 
     @Environment(\.modelContext) private var modelContext
 
-    // MARK: - Query (no filter for now)
-
     @Query(sort: \DailyEntry.date, order: .reverse)
     private var allEntries: [DailyEntry]
 
-    // MARK: - Derived entry
+    // MARK: - Body
+
+    var body: some View {
+        let entry = todayEntry
+
+        TodayView(
+            date: entry.date,
+
+            focusText: Binding(
+                get: { entry.focus },
+                set: { newValue in
+                    entry.focus = newValue
+                    handleFocusMutation(entry)
+                }
+            ),
+
+            reflectionText: Binding(
+                get: { entry.reflection ?? "" },
+                set: { newValue in
+                    handleReflectionMutation(entry, newValue)
+                }
+            ),
+
+            openedAt: entry.openedAt,
+            lockDuration: TodayLockPolicy.lockDuration,
+            isLocked: isLocked(entry)
+        )
+        .onAppear {
+            DayRolloverPolicy.apply(
+                entries: allEntries,
+                modelContext: modelContext
+            )
+            ensureOpenedAt(entry)
+        }
+    }
+
+    // MARK: - Derived helpers
 
     private var todayEntry: DailyEntry {
+        let today = Calendar.current.startOfDay(for: Date())
+
         if let entry = allEntries.first(where: {
-            Calendar.current.isDateInToday($0.date)
+            Calendar.current.isDate($0.date, inSameDayAs: today)
         }) {
             return entry
         }
 
-        let entry = DailyEntry(date: Date())
+        // Fallback (should rarely happen)
+        let entry = DailyEntry(date: today)
         entry.openedAt = Date()
         modelContext.insert(entry)
         return entry
     }
 
-    // MARK: - Locking
-
-    private var isLocked: Bool {
-        guard !todayEntry.focus.isEmpty else { return false }
-        return TodayLockPolicy.isLocked(entry: todayEntry)
-    }
-
-    // MARK: - Body
-
-    var body: some View {
-        TodayView(
-            date: todayEntry.date,
-            focusText: todayEntry.focus,
-            reflectionText: todayEntry.reflection ?? "",
-            openedAt: todayEntry.openedAt,
-            lockDuration: TodayLockPolicy.lockDuration,
-            isLocked: isLocked
-        )
-        .onChange(of: todayEntry.focus) { _, newValue in
-            handleFocusChange(newValue)
-        }
-        .onChange(of: todayEntry.reflection) { _, newValue in
-            handleReflectionChange(newValue ?? "")
-        }
-        .onAppear {
-            ensureOpenedAt()
-        }
+    private func isLocked(_ entry: DailyEntry) -> Bool {
+        guard !entry.focus.isEmpty else { return false }
+        return TodayLockPolicy.isLocked(entry: entry)
     }
 
     // MARK: - Persistence
 
-    private func handleFocusChange(_ newValue: String) {
-        todayEntry.focus = newValue
-
-        if isLocked && todayEntry.savedAt == nil {
-            todayEntry.savedAt = Date()
+    private func handleFocusMutation(_ entry: DailyEntry) {
+        if isLocked(entry) && entry.savedAt == nil {
+            entry.savedAt = Date()
         }
-
         try? modelContext.save()
     }
 
-    private func handleReflectionChange(_ newValue: String) {
+    private func handleReflectionMutation(
+        _ entry: DailyEntry,
+        _ newValue: String
+    ) {
         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        todayEntry.reflection = trimmed.isEmpty ? nil : trimmed
+        entry.reflection = trimmed.isEmpty ? nil : trimmed
         try? modelContext.save()
     }
 
-    private func ensureOpenedAt() {
-        guard todayEntry.openedAt == nil else { return }
-        todayEntry.openedAt = Date()
+    private func ensureOpenedAt(_ entry: DailyEntry) {
+        guard entry.openedAt == nil else { return }
+        entry.openedAt = Date()
         try? modelContext.save()
     }
 }
