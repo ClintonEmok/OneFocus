@@ -89,7 +89,7 @@ struct TimelineRootView: View {
         }
     }
 
-    // MARK: - Combined Gesture (Horizontal + Vertical)
+    // MARK: - Combined Gesture
 
     private var combinedGesture: some Gesture {
         DragGesture(minimumDistance: 20)
@@ -100,7 +100,6 @@ struct TimelineRootView: View {
                 let dx = value.translation.width
                 let dy = value.translation.height
 
-                // Decide dominant direction
                 if abs(dx) > abs(dy) {
                     handleHorizontalSwipe(dx)
                 } else {
@@ -111,7 +110,7 @@ struct TimelineRootView: View {
             }
     }
 
-    // MARK: - Horizontal Navigation
+    // MARK: - Horizontal Navigation (time)
 
     private func handleHorizontalSwipe(_ dx: CGFloat) {
         guard abs(dx) > horizontalThreshold else { return }
@@ -122,12 +121,32 @@ struct TimelineRootView: View {
             if dx > 0 {
                 transition(to: .day(previousDay(from: date)))
             } else {
-                if isToday(date) {
-                    transition(to: .stats)
-                } else {
-                    transition(to: .day(nextDay(from: date)))
-                }
+                isToday(date)
+                ? transition(to: .stats)
+                : transition(to: .day(nextDay(from: date)))
             }
+
+        case .week(let weekStart):
+            transition(
+                to: .week(
+                    Calendar.current.date(
+                        byAdding: .weekOfYear,
+                        value: dx > 0 ? -1 : 1,
+                        to: weekStart
+                    )!
+                )
+            )
+
+        case .month(let monthStart):
+            transition(
+                to: .month(
+                    Calendar.current.date(
+                        byAdding: .month,
+                        value: dx > 0 ? -1 : 1,
+                        to: monthStart
+                    )!
+                )
+            )
 
         case .stats:
             if dx > 0 {
@@ -135,22 +154,15 @@ struct TimelineRootView: View {
             } else {
                 boundaryHaptic.impactOccurred()
             }
-
-        default:
-            boundaryHaptic.impactOccurred()
         }
     }
 
-    // MARK: - Vertical Zoom
+    // MARK: - Vertical Zoom (scale)
 
     private func handleVerticalSwipe(_ dy: CGFloat) {
         guard abs(dy) > verticalThreshold else { return }
 
-        if dy < 0 {
-            zoomOut()
-        } else {
-            zoomIn()
-        }
+        dy < 0 ? zoomOut() : zoomIn()
     }
 
     private func zoomOut() {
@@ -212,10 +224,7 @@ struct TimelineRootView: View {
 
     private func startOfMonth(for date: Date) -> Date {
         Calendar.current.date(
-            from: Calendar.current.dateComponents(
-                [.year, .month],
-                from: date
-            )
+            from: Calendar.current.dateComponents([.year, .month], from: date)
         )!
     }
 

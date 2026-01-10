@@ -4,6 +4,7 @@
 //
 //  Created by Clinton Emok on 10/01/2026.
 //
+
 import SwiftUI
 
 // MARK: - Zoom Level
@@ -27,7 +28,6 @@ struct MonthView: View {
     // MARK: - State
 
     @State private var zoomLevel: MonthZoomLevel = .days
-    @State private var magnification: CGFloat = 1.0
 
     // MARK: - Derived
 
@@ -47,7 +47,11 @@ struct MonthView: View {
 
         return range.compactMap {
             Calendar.current.startOfDay(
-                for: Calendar.current.date(byAdding: .day, value: $0 - 1, to: monthStart)!
+                for: Calendar.current.date(
+                    byAdding: .day,
+                    value: $0 - 1,
+                    to: monthStart
+                )!
             )
         }
     }
@@ -67,64 +71,83 @@ struct MonthView: View {
     // MARK: - Body
 
     var body: some View {
-        VStack(spacing: 24) {
+        ZStack {
 
-            // Header
-            VStack(spacing: 6) {
-                Text(monthTitle)
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundColor(.primaryText)
+            // MARK: - Background (full bleed)
 
-                Text(yearTitle)
-                    .font(.caption)
-                    .foregroundColor(Color.secondaryText.opacity(0.6))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
+            Color.background
+                .ignoresSafeArea()
 
-            // Summary
-            MonthSummaryView(
-                focusDays: entriesByDay.count,
-                reflectionDays: entriesByDay.values.filter { $0.reflection != nil }.count
-            )
-            .padding(.horizontal, 16)
+            VStack(spacing: 24) {
 
-            // Body
-            Group {
-                switch zoomLevel {
-                case .days:
-                    MonthDayGrid(
-                        monthStart: monthStart,
-                        entriesByDay: entriesByDay,
-                        onSelectDay: onSelectDay
-                    )
+                // MARK: - Header
 
-                case .weeks:
-                    MonthWeekList(
-                        weekStarts: weeksInMonth,
-                        entriesByDay: entriesByDay,
-                        onSelectWeek: onSelectWeek
-                    )
+                HStack(spacing: 6) {
+                    Text(monthTitle)
+                        .font(.system(size: 36, weight: .bold))
+                        .foregroundColor(.primaryText)
+
+                    Spacer()
+
+                    Text(yearTitle)
+                        .font(.system(size: 36, weight: .bold))
+                        .foregroundColor(Color.secondaryText.opacity(0.6))
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+
+                // MARK: - Summary
+
+                MonthSummaryView(
+                    focusDays: entriesByDay.count,
+                    reflectionDays: entriesByDay.values.filter { $0.reflection != nil }.count
+                )
+                .padding(.horizontal, 16)
+
+                // MARK: - Body (Days / Weeks)
+
+                Group {
+                    switch zoomLevel {
+
+                    case .days:
+                        MonthDayGrid(
+                            monthStart: monthStart,
+                            entriesByDay: entriesByDay,
+                            onSelectDay: onSelectDay
+                        )
+
+                    case .weeks:
+                        MonthWeekList(
+                            weekStarts: weeksInMonth,
+                            entriesByDay: entriesByDay,
+                            onSelectWeek: onSelectWeek
+                        )
+                    }
+                }
+                .padding(.horizontal, 16)
+                // IMPORTANT:
+                // Do NOT put contentShape / gestures here that block taps
+                .onTapGesture(count: 2) {
+                    toggleZoomLevel()
+                }
+
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-        }
-        .gesture(pinchGesture)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } .simultaneousGesture(
+            TapGesture(count: 2)
+                .onEnded {
+                    toggleZoomLevel()
+                }
+        )
     }
 
-    // MARK: - Pinch Gesture
+    // MARK: - Zoom Toggle
 
-    private var pinchGesture: some Gesture {
-        MagnificationGesture()
-            .onChanged { magnification = $0 }
-            .onEnded { value in
-                if value < 0.9 {
-                    zoomLevel = .weeks
-                } else if value > 1.1 {
-                    zoomLevel = .days
-                }
-                magnification = 1.0
-            }
+    private func toggleZoomLevel() {
+        withAnimation(.easeInOut(duration: 0.25)) {
+            zoomLevel = (zoomLevel == .days) ? .weeks : .days
+        }
     }
 }
 
