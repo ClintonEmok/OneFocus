@@ -98,8 +98,9 @@ struct OnboardingView: View {
                             .animation(.easeInOut(duration: 0.2), value: currentStep)
                     }
                 }
-                .padding(.bottom, 100)
+                .padding(.bottom, 32)
             }
+            .ignoresSafeArea()
         }
     }
 }
