@@ -1,4 +1,6 @@
 # OneFocus – AI Working Notes
+> **Documentation:** Feature docs and changelogs are maintained in [docs/](../docs/) with version-specific folders.  
+> **Current Version:** v1.0 (January 11, 2026) - See [docs/v1.0/FEATURES.md](../docs/v1.0/FEATURES.md)
 - Purpose: minimal daily ritual—type today’s focus, then come back later to reflect. Everything else (week/month/stats) is secondary to the focus→reflection loop.
 - Data model: single SwiftData `DailyEntry` (id, date, focus, reflection?, openedAt?, savedAt?) in [OneFocus/Models/DailyEntry.swift](OneFocus/Models/DailyEntry.swift); schema lives in [OneFocus/OneFocusApp.swift](OneFocus/OneFocusApp.swift). `savedAt != nil` marks the day read-only; reflections are trimmed to `nil` when empty.
 - Edit window: 30-minute timer from `openedAt` (shared in [OneFocus/Policies/TodayLockPolicy.swift](OneFocus/Policies/TodayLockPolicy.swift) and [OneFocus/ViewModels/TodayViewModel.swift](OneFocus/ViewModels/TodayViewModel.swift)). Past days are always locked; `remainingSeconds`/`isLocked` helpers live in those files.
